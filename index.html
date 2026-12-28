@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>وادياو — تطبيق الحارس | WADIAA</title>
+  <title>وديعة — حارس | WADIAA Guard</title>
 
   <meta name="theme-color" content="#0b2d4d" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -78,7 +78,8 @@
     .result-page.active { display: flex; }
     .topbar {
       height: 62px; padding: 0 14px; background: linear-gradient(90deg, var(--navy), var(--navy-2));
-      color: #fff; display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid var(--amber);
+      color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-bottom: 2px solid var(--amber);
     }
     .scroll { flex: 1; overflow-y: auto; padding: 18px 16px; display: flex; justify-content: center; align-items: flex-start; }
     .container { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 12px; }
@@ -138,7 +139,7 @@
   <div id="main-screen" class="screen">
     <main class="card">
       <header class="header">
-        <h1 class="title">وادياو — الحارس</h1>
+        <h1 class="title">وديعة — حارس</h1>
         <button id="btn-open-auth" class="chip" type="button">
           <span class="led"></span>
           <span id="auth-chip-text">الحساب</span>
@@ -158,10 +159,533 @@
   <section id="result-page" class="result-page">
     <header class="topbar">
       <strong>الأشخاص المخولون</strong>
-      <button id="btn-back" class="btn" type="button">رجوع للماسح</button>
+      <button id="btn-exit-file" class="btn danger" type="button">خروج من الملف</button>
     </header>
     <div class="scroll">
       <div class="container">
         <div class="auth-section-card">
           <h2 class="section-title">الأشخاص المخولون</h2>
-          <div id="authorized-grid" class="auth-cards-
+          <div id="authorized-grid" class="auth-cards-grid"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- نافذة حساب الحارس -->
+  <div id="auth-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 style="margin:0;font-size:16px;color:var(--navy);">حساب وديعة — حارس</h2>
+        <button id="btn-close-auth" class="btn" type="button">إغلاق</button>
+      </div>
+
+      <div id="auth-session" class="hidden">
+        <div class="profile-grid">
+          <div class="profile-item"><span class="profile-label">الاسم</span><strong id="p-first" class="profile-val">—</strong></div>
+          <div class="profile-item"><span class="profile-label">اللقب</span><strong id="p-last" class="profile-val">—</strong></div>
+          <div class="profile-item full"><span class="profile-label">رقم المدرسة</span><strong id="p-school" class="profile-val" dir="ltr">—</strong></div>
+        </div>
+        <button id="btn-resend-verify" class="btn teal btn-full hidden" type="button">إعادة إرسال رابط التفعيل</button>
+        <button id="btn-logout" class="btn btn-full" type="button">تسجيل خروج</button>
+      </div>
+
+      <div id="auth-forms">
+        <div class="app-tabs">
+          <button id="subtab-login" class="tab-btn active" type="button">دخول</button>
+          <button id="subtab-signup" class="tab-btn" type="button">إنشاء حساب</button>
+        </div>
+
+        <form id="form-login">
+          <div class="f"><label>البريد الإلكتروني</label><input id="l-email" type="email" required /></div>
+          <div class="f"><label>كلمة المرور</label><input id="l-pass" type="password" required /></div>
+          <button class="btn primary btn-full" type="submit">تسجيل الدخول</button>
+        </form>
+
+        <form id="form-signup" class="hidden">
+          <div class="f"><label>الاسم</label><input id="r-first" type="text" required /></div>
+          <div class="f"><label>اللقب</label><input id="r-last" type="text" required /></div>
+          <div class="f"><label>رقم المدرسة</label><input id="r-school" type="text" inputmode="numeric" dir="ltr" required /></div>
+          <div class="f"><label>البريد الإلكتروني (Gmail)</label><input id="r-email" type="email" dir="ltr" required /></div>
+          <div class="f"><label>كلمة المرور</label><input id="r-pass" type="password" minlength="6" required /></div>
+          <div class="f"><label>تأكيد كلمة المرور</label><input id="r-pass-confirm" type="password" minlength="6" required /></div>
+          <button class="btn teal btn-full" type="submit">إنشاء الحساب</button>
+        </form>
+      </div>
+
+      <div id="auth-msg" class="feedback"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+      sendEmailVerification, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore, doc, getDoc, setDoc, onSnapshot,
+      collection, query, where, getDocs, limit
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCIUnZakFSFIBM9AG_vW2gRBOKt8nzgKCs",
+      authDomain: "wadiaa-files-bbc17.firebaseapp.com",
+      projectId: "wadiaa-files-bbc17",
+      storageBucket: "wadiaa-files-bbc17.firebasestorage.app",
+      messagingSenderId: "15359736142",
+      appId: "1:15359736142:web:f154bc0cf90391819d861f",
+      measurementId: "G-JP83NJ1CK3"
+    };
+
+    const app = getApps().find((a) => a.name === "wadiaa-guard-app")
+      || initializeApp(firebaseConfig, "wadiaa-guard-app");
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+    const MAX_GUARDS_PER_SCHOOL = 4;
+
+    const CRYPTO_CFG = {
+      header: "9",
+      passphrase: "WADIAA_ULTRA_SECURE_2026_KEY",
+      salt: "WADIAA_SALT_V1",
+      iterations: 120000
+    };
+
+    let currentUser = null;
+    let unsubGuard = null;
+    let guard = { email: "", firstName: "", lastName: "", schoolNum: "" };
+    let activeStream = null;
+    let scanTimer = null;
+    let scanning = false;
+    let busy = false;
+    const keyCache = new Map();
+    const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
+
+    const feedbackEl = document.getElementById("feedback");
+    const authModal = document.getElementById("auth-modal");
+    const greenFlash = document.getElementById("green-flash");
+
+    const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
+    function normalizeStudentNo(val) {
+      const n = parseInt(cleanDigits(val), 10);
+      return Number.isFinite(n) && n >= 1 ? String(n) : "";
+    }
+    function showFeedback(msg, kind = "info") {
+      feedbackEl.textContent = msg;
+      feedbackEl.className = `feedback ${kind}`;
+    }
+    function showAuthMsg(msg, isErr = false) {
+      const el = document.getElementById("auth-msg");
+      el.textContent = msg;
+      el.className = `feedback ${isErr ? "err" : "ok"}`;
+    }
+    function flashGreen() {
+      greenFlash.classList.add("show");
+      document.getElementById("cam-box").classList.add("flash");
+      setTimeout(() => {
+        greenFlash.classList.remove("show");
+        document.getElementById("cam-box").classList.remove("flash");
+      }, 260);
+    }
+
+    function syncScannerBtn() {
+      const btn = document.getElementById("btn-scanner");
+      btn.textContent = scanning ? "إغلاق الماسح" : "تفعيل";
+      btn.classList.toggle("danger", scanning);
+      btn.classList.toggle("primary", !scanning);
+    }
+
+    function syncGuardUI() {
+      document.getElementById("p-first").textContent = guard.firstName || "—";
+      document.getElementById("p-last").textContent = guard.lastName || "—";
+      document.getElementById("p-school").textContent = guard.schoolNum || "—";
+
+      const chip = document.getElementById("btn-open-auth");
+      const ok = Boolean(currentUser && currentUser.emailVerified);
+      chip.classList.toggle("ok", ok);
+      document.getElementById("auth-chip-text").textContent = currentUser ? (ok ? "مفعل" : "تفعيل Gmail") : "الحساب";
+      document.getElementById("btn-resend-verify").classList.toggle("hidden", !currentUser || ok);
+    }
+
+    function stopCam() {
+      scanning = false;
+      if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+      if (activeStream) { activeStream.getTracks().forEach((t) => t.stop()); activeStream = null; }
+      document.getElementById("cam-box").classList.remove("live");
+      syncScannerBtn();
+    }
+
+    async function deriveDecryptKey(schoolNum, keyScope, iterations = CRYPTO_CFG.iterations) {
+      const s = cleanDigits(schoolNum);
+      const cacheKey = `${s}|${keyScope}|${iterations}`;
+      if (keyCache.has(cacheKey)) return keyCache.get(cacheKey);
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(`${CRYPTO_CFG.passphrase}|${s}|${String(keyScope || "admin")}`),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+      const key = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: enc.encode(CRYPTO_CFG.salt), iterations, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["decrypt"]
+      );
+      keyCache.set(cacheKey, key);
+      return key;
+    }
+
+    function digitsToPackedBytes(numericCipher) {
+      const body = numericCipher.slice(CRYPTO_CFG.header.length);
+      if (body.length < 3 || body.length % 3 !== 0) return null;
+      const bytes = new Uint8Array(body.length / 3);
+      for (let i = 0; i < bytes.length; i++) {
+        const v = parseInt(body.slice(i * 3, i * 3 + 3), 10);
+        if (!Number.isFinite(v) || v < 0 || v > 255) return null;
+        bytes[i] = v;
+      }
+      const ivLen = bytes[0];
+      if (!ivLen || 1 + ivLen >= bytes.length) return null;
+      return { iv: bytes.slice(1, 1 + ivLen), cipher: bytes.slice(1 + ivLen) };
+    }
+
+    async function tryDecrypt(iv, cipher, schoolNum, scopes, iterationsList) {
+      for (const iters of iterationsList) {
+        for (const sc of scopes) {
+          try {
+            const key = await deriveDecryptKey(schoolNum, sc, iters);
+            const plainBuf = await crypto.subtle.decrypt(
+              { name: "AES-GCM", iv, additionalData: iv },
+              key,
+              cipher
+            );
+            const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+            if (parsed && typeof parsed === "object") return parsed;
+          } catch (_) {}
+        }
+      }
+      return null;
+    }
+
+    async function decodeForGuardSchool(raw) {
+      const t = String(raw || "").trim();
+      if (!t) return null;
+      const guardSchool = cleanDigits(guard.schoolNum);
+      if (!guardSchool) return null;
+
+      if (t.startsWith("{")) {
+        try { return JSON.parse(t); } catch (_) { return null; }
+      }
+      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) return null;
+      const packed = digitsToPackedBytes(t);
+      if (!packed) return null;
+
+      const scopes = [];
+      for (let p = 1; p <= 20; p++) {
+        for (let n = 1; n <= 120; n++) {
+          scopes.push(`${guardSchool}:${p}:${n}`);
+        }
+        scopes.push(`${guardSchool}:${p}:`);
+        scopes.push(`${guardSchool}:${p}`);
+      }
+      scopes.push("admin");
+
+      return tryDecrypt(packed.iv, packed.cipher, guardSchool, scopes, [120000, 60000]);
+    }
+
+    async function lookupAuthorizedDoc(payload) {
+      const schoolNum = cleanDigits(payload.s || payload.schoolNum || "");
+      const studentNum = normalizeStudentNo(payload.n || payload.studentNumber || payload.studentNum || "");
+      const docId = String(payload.i || payload.docId || "").trim();
+      const colHint = String(payload.c || "").trim();
+      const cols = Array.from(new Set([colHint, "students", "profiles", "public_cards", "parent_cards"].filter(Boolean)));
+
+      for (const colName of cols) {
+        if (docId) {
+          try {
+            const snap = await getDoc(doc(db, colName, docId));
+            if (snap.exists()) return snap.data();
+          } catch (_) {}
+        }
+        if (schoolNum && studentNum) {
+          try {
+            const q = query(
+              collection(db, colName),
+              where("schoolNum", "==", schoolNum),
+              where("studentNum", "==", studentNum),
+              limit(1)
+            );
+            const s = await getDocs(q);
+            if (!s.empty) return s.docs[0].data();
+          } catch (_) {}
+        }
+      }
+      return payload;
+    }
+
+    function renderAuthorizedOnly(docData = {}) {
+      const grid = document.getElementById("authorized-grid");
+      grid.innerHTML = "";
+
+      const list = Array.isArray(docData.authorizedPersons)
+        ? docData.authorizedPersons
+        : (Array.isArray(docData.authorizedPeople) ? docData.authorizedPeople : []);
+
+      const first = list[0] || {
+        relation: docData.authorized1Relation || "مخول 1",
+        fullName: docData.authorized1Name || docData.guardianName || docData.fatherName || "—",
+        nationalIdLast4: docData.authorized1Id || "----",
+        phone: docData.authorized1Phone || docData.guardianPhone || docData.fatherPhone || ""
+      };
+      const second = list[1] || {
+        relation: docData.authorized2Relation || "مخول 2",
+        fullName: docData.authorized2Name || docData.motherName || "—",
+        nationalIdLast4: docData.authorized2Id || "----",
+        phone: docData.authorized2Phone || docData.motherPhone || ""
+      };
+
+      const cards = list.length >= 2 ? list.slice(0, 2) : [first, second];
+      cards.forEach((person, idx) => {
+        const rawPhone = String(person.phone || "").trim();
+        const cleanPhone = rawPhone.replace(/[^+\d]/g, "");
+        const nid = String(person.nationalIdLast4 || person.id || "").replace(/\D/g, "").slice(-4) || "----";
+
+        const tile = document.createElement("a");
+        tile.className = `auth-person-tile${cleanPhone ? "" : " disabled"}`;
+        if (cleanPhone) tile.href = `tel:${cleanPhone}`;
+        else tile.setAttribute("aria-disabled", "true");
+
+        tile.innerHTML = `
+          <span class="auth-rel-pill">${person.relation || `مخول ${idx + 1}`}</span>
+          <strong class="auth-person-name">${person.fullName || person.name || "—"}</strong>
+          <span class="auth-person-id">ID: ${nid}</span>
+          ${rawPhone ? `<span class="auth-person-phone">${rawPhone}</span>` : ""}
+        `;
+        grid.appendChild(tile);
+      });
+
+      stopCam();
+      document.getElementById("main-screen").classList.add("hidden");
+      document.getElementById("result-page").classList.add("active");
+    }
+
+    async function processRawQR(raw) {
+      const payload = await decodeForGuardSchool(raw);
+      if (!payload) {
+        showFeedback("البطاقة لا تطابق رقم مدرستك أو تعذر فك التشفير.", "err");
+        return false;
+      }
+      const cardSchool = cleanDigits(payload.s || payload.schoolNum || "");
+      const guardSchool = cleanDigits(guard.schoolNum);
+      if (cardSchool && guardSchool && cardSchool !== guardSchool) {
+        showFeedback("هذه البطاقة تابعة لمدرسة أخرى.", "err");
+        return false;
+      }
+
+      const docData = await lookupAuthorizedDoc(payload);
+      const docSchool = cleanDigits(docData.schoolNum || cardSchool);
+      if (docSchool && guardSchool && docSchool !== guardSchool) {
+        showFeedback("هذه البطاقة تابعة لمدرسة أخرى.", "err");
+        return false;
+      }
+
+      flashGreen();
+      renderAuthorizedOnly(docData);
+      return true;
+    }
+
+    async function startScanner() {
+      if (!currentUser) {
+        authModal.classList.add("open");
+        return showFeedback("سجّل الدخول بحساب الحارس أولاً.", "err");
+      }
+      await currentUser.reload().catch(() => {});
+      syncGuardUI();
+      if (!currentUser.emailVerified) {
+        authModal.classList.add("open");
+        return showFeedback("يرجى تفعيل حسابك عبر رابط Gmail أولاً.", "err");
+      }
+      if (!guard.schoolNum) {
+        return showFeedback("رقم المدرسة غير مضبوط في حسابك.", "err");
+      }
+
+      stopCam();
+      const video = document.getElementById("scanner-video");
+      const box = document.getElementById("cam-box");
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+      } catch (_) {
+        return showFeedback("تعذر تشغيل الكاميرا. امنح الصلاحية وحاول مجدداً.", "err");
+      }
+      video.srcObject = activeStream;
+      await video.play();
+      box.classList.add("live");
+      scanning = true;
+      syncScannerBtn();
+
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+      const step = async () => {
+        if (!scanning) return;
+        if (!busy && video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+          let raw = null;
+          if (detector) {
+            try { raw = (await detector.detect(video))?.[0]?.rawValue || null; } catch (_) {}
+          }
+          if (!raw) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            raw = jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: "dontInvert" })?.data
+              || jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: "attemptBoth" })?.data
+              || null;
+          }
+          if (raw) {
+            busy = true;
+            try {
+              const ok = await processRawQR(raw);
+              if (ok) return;
+            } finally {
+              busy = false;
+            }
+          }
+        }
+        scanTimer = setTimeout(step, 35);
+      };
+      scanTimer = setTimeout(step, 15);
+    }
+
+    document.getElementById("btn-scanner").addEventListener("click", () => {
+      if (scanning) stopCam();
+      else startScanner();
+    });
+
+    // خروج من الملف وإعادة تفعيل الماسح لمسح كود آخر
+    document.getElementById("btn-exit-file").addEventListener("click", () => {
+      document.getElementById("authorized-grid").innerHTML = "";
+      document.getElementById("result-page").classList.remove("active");
+      document.getElementById("main-screen").classList.remove("hidden");
+      busy = false;
+      startScanner();
+    });
+
+    document.getElementById("btn-open-auth").addEventListener("click", async () => {
+      if (currentUser) await currentUser.reload().catch(() => {});
+      syncGuardUI();
+      authModal.classList.add("open");
+    });
+    document.getElementById("btn-close-auth").addEventListener("click", () => authModal.classList.remove("open"));
+
+    document.getElementById("subtab-login").addEventListener("click", () => {
+      document.getElementById("subtab-login").classList.add("active");
+      document.getElementById("subtab-signup").classList.remove("active");
+      document.getElementById("form-login").classList.remove("hidden");
+      document.getElementById("form-signup").classList.add("hidden");
+    });
+    document.getElementById("subtab-signup").addEventListener("click", () => {
+      document.getElementById("subtab-signup").classList.add("active");
+      document.getElementById("subtab-login").classList.remove("active");
+      document.getElementById("form-signup").classList.remove("hidden");
+      document.getElementById("form-login").classList.add("hidden");
+    });
+
+    document.getElementById("form-login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("l-email").value.trim().toLowerCase(),
+          document.getElementById("l-pass").value
+        );
+        authModal.classList.remove("open");
+      } catch (_) {
+        showAuthMsg("خطأ في البريد الإلكتروني أو كلمة المرور.", true);
+      }
+    });
+
+    document.getElementById("form-signup").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const firstName = document.getElementById("r-first").value.trim();
+      const lastName = document.getElementById("r-last").value.trim();
+      const schoolNum = cleanDigits(document.getElementById("r-school").value);
+      const email = document.getElementById("r-email").value.trim().toLowerCase();
+      const pass = document.getElementById("r-pass").value;
+      const confirmPass = document.getElementById("r-pass-confirm").value;
+
+      if (!firstName || !lastName || !schoolNum) return showAuthMsg("أكمل جميع الحقول المطلوبة.", true);
+      if (pass !== confirmPass) return showAuthMsg("كلمتا المرور غير متطابقتين.", true);
+
+      try {
+        const existingSnap = await getDocs(
+          query(collection(db, "school_guards"), where("schoolNum", "==", schoolNum))
+        );
+        if (existingSnap.size >= MAX_GUARDS_PER_SCHOOL) {
+          return showAuthMsg("بلغت هذه المدرسة الحد الأقصى (4 حراس فقط).", true);
+        }
+
+        const cred = await createUserWithEmailAndPassword(auth, email, pass);
+        await sendEmailVerification(cred.user).catch(() => {});
+
+        const payload = {
+          uid: cred.user.uid,
+          email,
+          firstName,
+          lastName,
+          schoolNum,
+          appRole: "guard",
+          emailVerified: false,
+          createdAt: Date.now()
+        };
+        await setDoc(doc(db, "school_guards", cred.user.uid), payload, { merge: true });
+        showAuthMsg("تم إنشاء الحساب! افتح بريد Gmail لتفعيله ثم اضغط تفعيل.");
+      } catch (err) {
+        showAuthMsg(err?.code === "auth/email-already-in-use" ? "البريد الإلكتروني مستخدم مسبقاً." : "تعذر إنشاء الحساب.", true);
+      }
+    });
+
+    document.getElementById("btn-resend-verify").addEventListener("click", async () => {
+      if (!currentUser) return;
+      await sendEmailVerification(currentUser).catch(() => {});
+      showAuthMsg("تم إعادة إرسال رابط التفعيل إلى Gmail.");
+    });
+
+    document.getElementById("btn-logout").addEventListener("click", async () => {
+      stopCam();
+      if (unsubGuard) { unsubGuard(); unsubGuard = null; }
+      await signOut(auth);
+      authModal.classList.remove("open");
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      if (unsubGuard) { unsubGuard(); unsubGuard = null; }
+      currentUser = user || null;
+      document.getElementById("auth-session").classList.toggle("hidden", !user);
+      document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
+      if (!user) {
+        guard = { email: "", firstName: "", lastName: "", schoolNum: "" };
+        return syncGuardUI();
+      }
+      guard.email = user.email || "";
+      unsubGuard = onSnapshot(doc(db, "school_guards", user.uid), (snap) => {
+        const d = snap.exists() ? snap.data() : {};
+        guard = {
+          email: user.email || d.email || "",
+          firstName: d.firstName || "",
+          lastName: d.lastName || "",
+          schoolNum: cleanDigits(d.schoolNum)
+        };
+        syncGuardUI();
+      });
+    });
+  </script>
+</body>
+</html>
