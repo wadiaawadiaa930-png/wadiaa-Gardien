@@ -187,6 +187,15 @@
         </div>
         <button id="btn-resend-verify" class="btn teal btn-full hidden" type="button">إعادة إرسال رابط التفعيل</button>
         <button id="btn-logout" class="btn btn-full" type="button">تسجيل خروج</button>
+        <button id="btn-delete-account" class="btn danger btn-full" type="button">حذف الحساب نهائياً</button>
+
+        <div id="reauth-box" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+          <div class="f">
+            <label>أعد إدخال كلمة المرور لتأكيد الحذف النهائي</label>
+            <input id="reauth-pass" type="password" />
+          </div>
+          <button id="btn-confirm-delete" class="btn danger btn-full" type="button">تأكيد الحذف النهائي</button>
+        </div>
       </div>
 
       <div id="auth-forms">
@@ -220,10 +229,11 @@
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import {
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-      sendEmailVerification, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
+      sendEmailVerification, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence,
+      deleteUser, EmailAuthProvider, reauthenticateWithCredential
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, doc, getDoc, setDoc, onSnapshot,
+      getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot,
       collection, query, where, getDocs, limit
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -564,12 +574,31 @@
       scanTimer = setTimeout(step, 15);
     }
 
+    async function performPermanentDelete(user, passwordForReauth = "") {
+      if (passwordForReauth && user.email) {
+        const cred = EmailAuthProvider.credential(user.email, passwordForReauth);
+        await reauthenticateWithCredential(user, cred);
+      }
+
+      const uid = user.uid;
+      stopCam();
+      if (unsubGuard) { unsubGuard(); unsubGuard = null; }
+
+      // حذف سجل الحارس أولاً لتحرير رقم المدرسة فوراً من عداد الـ 4 حراس
+      await deleteDoc(doc(db, "school_guards", uid)).catch(() => {});
+      await deleteUser(user);
+
+      document.getElementById("reauth-box").classList.add("hidden");
+      document.getElementById("reauth-pass").value = "";
+      authModal.classList.remove("open");
+      showFeedback("تم حذف الحساب نهائياً وتحرير رقم المدرسة.", "ok");
+    }
+
     document.getElementById("btn-scanner").addEventListener("click", () => {
       if (scanning) stopCam();
       else startScanner();
     });
 
-    // خروج من الملف وإعادة تفعيل الماسح لمسح كود آخر
     document.getElementById("btn-exit-file").addEventListener("click", () => {
       document.getElementById("authorized-grid").innerHTML = "";
       document.getElementById("result-page").classList.remove("active");
@@ -665,11 +694,38 @@
       authModal.classList.remove("open");
     });
 
+    document.getElementById("btn-delete-account").addEventListener("click", async () => {
+      if (!currentUser) return;
+      if (!confirm("هل أنت متأكد من حذف حساب الحارس نهائياً وتحرير رقم المدرسة؟")) return;
+      try {
+        await performPermanentDelete(currentUser);
+      } catch (err) {
+        if (err?.code === "auth/requires-recent-login") {
+          document.getElementById("reauth-box").classList.remove("hidden");
+          showAuthMsg("لأسباب أمنية، أدخل كلمة المرور ثم اضغط تأكيد الحذف النهائي.", true);
+        } else {
+          showAuthMsg("تعذر حذف الحساب نهائياً.", true);
+        }
+      }
+    });
+
+    document.getElementById("btn-confirm-delete").addEventListener("click", async () => {
+      if (!currentUser) return;
+      const pass = document.getElementById("reauth-pass").value;
+      if (!pass) return showAuthMsg("أدخل كلمة المرور أولاً.", true);
+      try {
+        await performPermanentDelete(currentUser, pass);
+      } catch (_) {
+        showAuthMsg("كلمة المرور غير صحيحة أو تعذر إتمام الحذف.", true);
+      }
+    });
+
     onAuthStateChanged(auth, (user) => {
       if (unsubGuard) { unsubGuard(); unsubGuard = null; }
       currentUser = user || null;
       document.getElementById("auth-session").classList.toggle("hidden", !user);
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
+      document.getElementById("reauth-box").classList.add("hidden");
       if (!user) {
         guard = { email: "", firstName: "", lastName: "", schoolNum: "" };
         return syncGuardUI();
