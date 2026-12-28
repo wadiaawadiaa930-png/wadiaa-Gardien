@@ -3,1219 +3,165 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>وديعة | WADIAA — تطبيق الحضور والانصراف</title>
+  <title>وادياو — تطبيق الحارس | WADIAA</title>
 
-  <meta name="theme-color" content="#0c3559" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="وديعة" />
-
+  <meta name="theme-color" content="#0b2d4d" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
   <style>
     :root {
-      --navy: #0b2d4d;
-      --navy-2: #12416b;
-      --teal: #0b8a74;
-      --amber: #e39e2b;
-      --green: #16a34a;
-      --bg: #eef3f8;
-      --card: #ffffff;
-      --text: #0f2235;
-      --muted: #5a6d82;
-      --border: #d5e0ea;
-      --radius-lg: 22px;
-      --radius-md: 14px;
-      --radius-sm: 10px;
+      --navy: #0b2d4d; --navy-2: #12416b; --teal: #0b8a74; --green: #16a34a;
+      --amber: #e39e2b; --bg: #eef3f8; --card: #ffffff; --text: #0f2235;
+      --muted: #5a6d82; --border: #d5e0ea; --danger: #b91c1c;
+      --radius-lg: 22px; --radius-md: 14px; --radius-sm: 10px;
     }
-
     * { box-sizing: border-box; }
-
     html, body {
       margin: 0; padding: 0; min-height: 100vh;
-      font-family: 'Tajawal', 'Inter', system-ui, -apple-system, sans-serif;
+      font-family: 'Tajawal', 'Inter', system-ui, sans-serif;
       background: radial-gradient(circle at top, #f7faff 0%, var(--bg) 65%, #e4ecf4 100%);
-      color: var(--text); -webkit-font-smoothing: antialiased;
+      color: var(--text);
     }
-
-    .verified-toast {
-      position: fixed; top: 18px; left: 50%;
-      transform: translateX(-50%) translateY(-16px); z-index: 20000;
-      background: var(--navy); color: #ffffff; border: 1.5px solid var(--teal);
-      border-radius: 12px; padding: 11px 18px; font-size: 13.5px; font-weight: 800;
-      box-shadow: 0 12px 28px rgba(7, 31, 54, 0.25); opacity: 0; pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease; white-space: nowrap;
+    .green-flash {
+      position: fixed; inset: 0; z-index: 40000; background: rgba(22, 163, 74, 0.34);
+      opacity: 0; pointer-events: none; transition: opacity 0.14s ease;
     }
-    .verified-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .green-flash.show { opacity: 1; }
 
-    .scanner-screen { min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 18px; }
-    .scanner-card {
-      width: 100%; max-width: 500px; background-color: var(--card);
-      border: 1px solid var(--border); border-radius: var(--radius-lg);
-      padding: 22px 20px 20px; box-shadow: 0 18px 42px rgba(11, 45, 77, 0.10);
+    .screen { min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 18px; }
+    .card {
+      width: 100%; max-width: 480px; background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); padding: 20px; box-shadow: 0 18px 42px rgba(11, 45, 77, 0.10);
     }
-
-    .brand-header { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
-    .brand-meta { flex: 1; min-width: 0; }
-    .emblem {
-      width: 38px; height: 38px; border-radius: 11px;
-      background: linear-gradient(145deg, var(--navy), var(--navy-2));
-      border: 1.5px solid var(--amber); display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0; box-shadow: 0 4px 10px rgba(11, 45, 77, 0.14);
+    .header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border);
     }
-    .brand-title { margin: 0; font-size: 15.5px; font-weight: 700; color: var(--navy); line-height: 1.25; }
-
-    .account-chip-btn {
-      padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border);
-      background: #f4f7fa; color: var(--navy); font-family: inherit;
-      font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap;
-      flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px;
+    .title { margin: 0; font-size: 16px; font-weight: 800; color: var(--navy); flex: 1; }
+    .chip {
+      padding: 7px 11px; border-radius: 10px; border: 1px solid var(--border); background: #f4f7fa;
+      color: var(--navy); font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
     }
-    .account-led { width: 9px; height: 9px; border-radius: 999px; background-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.20); flex-shrink: 0; }
-    .account-chip-btn.verified { background: #e8f5f2; border-color: #16a34a; color: #15803d; }
-    .account-chip-btn.verified .account-led { background-color: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.25); }
-    .account-chip-btn.unverified { background: #fef3c7; border-color: #d97706; color: #92400e; }
-    .account-chip-btn.unverified .account-led { background-color: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.25); }
+    .led { width: 9px; height: 9px; border-radius: 999px; background: #dc2626; }
+    .chip.ok { background: #e8f5f2; border-color: var(--green); color: #15803d; }
+    .chip.ok .led { background: var(--green); }
 
-    .gallery-dropzone.locked { border-color: #fca5a5; background-color: #fef2f2; opacity: 0.92; }
-
-    .tab-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 5px; border-radius: var(--radius-md); background-color: var(--bg); border: 1px solid var(--border); margin-bottom: 16px; }
-    .tab-btn { padding: 11px 12px; border: none; border-radius: var(--radius-sm); background-color: transparent; color: var(--navy); font-family: inherit; font-size: 14px; font-weight: 800; cursor: pointer; transition: background-color 0.18s ease, color 0.18s ease; }
-    .tab-btn.active { background-color: var(--navy); color: #ffffff; box-shadow: 0 4px 10px rgba(11, 45, 77, 0.16); }
-    .tab-panel { display: none; }
-    .tab-panel.active { display: block; }
-
-    .camera-viewport {
+    .cam-box {
       position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 18px;
-      background: linear-gradient(160deg, var(--navy), #071f36); border: 2px solid var(--border);
-      overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      background: #071f36; border: 2.5px solid var(--amber); overflow: hidden; margin-bottom: 12px;
     }
-    .camera-viewport.live { border-color: var(--teal); cursor: default; }
-    .camera-viewport.scanned-ok {
-      border-color: var(--green) !important;
-      box-shadow: 0 0 0 5px rgba(22, 163, 74, 0.42), inset 0 0 34px rgba(22, 163, 74, 0.4);
+    .cam-box.live { border-color: var(--teal); }
+    .cam-box.flash { border-color: #22c55e; box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.35); }
+    video { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .btn {
+      padding: 11px 12px; border-radius: 11px; border: 1px solid var(--border); background: #fff;
+      color: var(--navy); font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none;
+    }
+    .btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .btn.teal { background: var(--teal); color: #fff; border-color: var(--teal); }
+    .btn.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .btn-full { width: 100%; margin-bottom: 10px; }
+
+    .feedback { padding: 10px 12px; border-radius: 11px; font-size: 12.5px; font-weight: 800; text-align: center; display: none; margin-bottom: 10px; }
+    .feedback.ok { display: block; background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .feedback.err { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .feedback.info { display: block; background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
+
+    /* واجهة عرض الأشخاص المخولين فقط */
+    .result-page { display: none; position: fixed; inset: 0; z-index: 500; background: #eef3f8; flex-direction: column; }
+    .result-page.active { display: flex; }
+    .topbar {
+      height: 62px; padding: 0 14px; background: linear-gradient(90deg, var(--navy), var(--navy-2));
+      color: #fff; display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid var(--amber);
+    }
+    .scroll { flex: 1; overflow-y: auto; padding: 18px 16px; display: flex; justify-content: center; align-items: flex-start; }
+    .container { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 12px; }
+
+    .auth-section-card {
+      background: #f3faf8; border: 1px solid #99f6e4; border-radius: 20px;
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+      box-shadow: 0 8px 24px rgba(11, 45, 77, 0.06);
+    }
+    .section-title { margin: 0; font-size: 15px; font-weight: 800; color: var(--navy); text-align: center; }
+    .auth-cards-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+    .auth-person-tile {
+      flex: 1 1 calc(50% - 5px); min-width: 140px;
+      background: #ffffff; border: 1.5px solid #5eead4; border-radius: 14px;
+      padding: 16px 10px; min-height: 120px; text-align: center; text-decoration: none; color: var(--navy);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    }
+    .auth-person-tile.disabled { opacity: 0.6; pointer-events: none; background: #f8fafc; border-color: var(--border); }
+    .auth-rel-pill { background: #ccfbf1; color: #0f766e; font-size: 11.5px; font-weight: 800; padding: 2px 10px; border-radius: 999px; }
+    .auth-person-name { font-size: 14.5px; font-weight: 800; color: var(--navy); line-height: 1.3; word-break: break-word; }
+    .auth-person-id { font-size: 12px; font-weight: 800; color: #475569; direction: ltr; letter-spacing: 1px; font-family: 'Inter', monospace; }
+    .auth-person-phone {
+      margin-top: 4px; font-size: 12px; font-weight: 800; color: #15803d;
+      background: #dcfce7; border: 1px solid #86efac; padding: 4px 10px; border-radius: 999px;
+      direction: ltr; font-family: 'Inter', sans-serif;
     }
 
-    #video-preview { width: 100%; height: 100%; object-fit: cover; display: none; }
-    #video-preview.visible { display: block; }
-
-    .scan-frame-guide {
-      position: absolute; inset: 6%; border-radius: 18px;
-      border: 2.5px solid rgba(227, 158, 43, 0.82);
-      box-shadow: 0 0 0 999px rgba(7, 31, 54, 0.22);
-      pointer-events: none; z-index: 1;
-      transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+    /* نافذة الحساب */
+    .modal { display: none; position: fixed; inset: 0; z-index: 20000; background: rgba(7, 31, 54, 0.58); align-items: center; justify-content: center; padding: 16px; }
+    .modal.open { display: flex; }
+    .modal-card { width: 100%; max-width: 420px; background: #fff; border-radius: 18px; padding: 18px; border: 1px solid var(--border); max-height: 90vh; overflow-y: auto; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .app-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: var(--bg);
+      padding: 5px; border-radius: var(--radius-md); border: 1px solid var(--border); margin-bottom: 14px;
     }
-    .camera-viewport.scanned-ok .scan-frame-guide {
-      border-color: #22c55e;
-      border-width: 5px;
-      background-color: rgba(34, 197, 94, 0.26);
-      box-shadow: 0 0 0 999px rgba(22, 163, 74, 0.22), 0 0 28px rgba(34, 197, 94, 0.95);
+    .tab-btn {
+      padding: 10px; border: none; border-radius: var(--radius-sm); background: transparent;
+      color: var(--navy); font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer;
     }
-
-    .camera-prompt { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; background-color: rgba(11, 45, 77, 0.92); color: #ffffff; }
-    .camera-prompt.hidden { display: none; }
-    .prompt-dot { width: 11px; height: 11px; border-radius: 999px; background-color: var(--amber); box-shadow: 0 0 0 5px rgba(227, 158, 43, 0.22); }
-    .prompt-label { margin: 0; font-size: 15px; font-weight: 700; color: #ffffff; }
-
-    .scan-feedback { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 800; text-align: center; display: none; line-height: 1.5; word-break: break-word; }
-    .scan-feedback.error { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
-    .scan-feedback.info { display: block; background: #dcfce7; color: #166534; border: 1px solid #86efac; }
-
-    .gallery-dropzone {
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      width: 100%; min-height: 210px; padding: 24px 18px; border-radius: 18px;
-      border: 2px dashed var(--teal); background-color: #f7fbfa; color: var(--navy);
-      text-align: center; cursor: pointer;
-    }
-    .gallery-title { margin: 12px 0 4px; font-size: 15px; font-weight: 800; color: var(--navy); }
-    #gallery-file-input, #gallery-camera-input { display: none; }
-    .gallery-actions-row { margin-top: 10px; }
-    .gallery-action-btn { width: 100%; padding: 11px 12px; border-radius: 11px; border: 1px solid var(--teal); background: var(--teal); color: #ffffff; font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; }
-
-    .auth-modal-backdrop { display: none; position: fixed; inset: 0; z-index: 10000; background: rgba(7, 31, 54, 0.58); backdrop-filter: blur(3px); align-items: center; justify-content: center; padding: 16px; }
-    .auth-modal-backdrop.open { display: flex; }
-    .auth-modal-card { width: 100%; max-width: 410px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; box-shadow: 0 22px 48px rgba(7, 31, 54, 0.25); max-height: 92vh; overflow-y: auto; }
-    .auth-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
-    .auth-modal-title { margin: 0; font-size: 17px; font-weight: 800; color: var(--navy); flex: 1; }
-    .auth-close-btn { border: 1px solid var(--border); background: #f4f7fa; color: var(--navy); border-radius: 8px; padding: 6px 11px; font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
-
-    .auth-field { margin-bottom: 12px; }
-    .auth-field label { display: block; font-size: 12.5px; font-weight: 800; color: var(--navy); margin-bottom: 4px; }
-    .auth-field input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); font-family: inherit; font-size: 14px; outline: none; background: #fff; color: var(--text); }
-    .password-input-wrap { position: relative; display: flex; align-items: center; }
-    .password-input-wrap input { padding-left: 64px; }
-    .toggle-pass-btn { position: absolute; left: 8px; border: 1px solid var(--border); background: #f4f7fa; color: var(--navy); border-radius: 7px; padding: 4px 8px; font-family: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
-
-    .role-locked-box {
-      border: 1.5px solid var(--teal); background: #e8f5f2; border-radius: 14px;
-      padding: 10px 12px; margin-bottom: 14px; display: flex; align-items: center;
-      justify-content: space-between; font-size: 13px; font-weight: 800; color: var(--navy);
-    }
-    .role-locked-badge { background: var(--teal); color: #fff; padding: 3px 10px; border-radius: 999px; font-size: 12px; }
-
-    .auth-submit-btn { width: 100%; padding: 11px; border: none; border-radius: 10px; background: var(--navy); color: #ffffff; font-family: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
-    .auth-submit-btn:disabled { opacity: 0.65; cursor: wait; }
-    .auth-link-btn { margin-top: 8px; width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: #f8fafc; color: var(--navy); font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
-
-    .auth-session-box { padding: 14px; border-radius: 14px; background: #e8f5f2; border: 1.5px solid var(--teal); margin-bottom: 12px; font-size: 13px; font-weight: 700; color: var(--navy); }
-    .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-    .profile-item { background: #ffffff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .profile-item.full-width { grid-column: 1 / -1; }
-    .profile-label { font-size: 11px; font-weight: 700; color: var(--muted); }
-    .profile-value { font-size: 13.5px; font-weight: 800; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-    #profile-school-num { white-space: normal; word-break: break-all; }
-
-    .auth-logout-btn { margin-top: 8px; width: 100%; padding: 10px; border: none; border-radius: 9px; background: #b91c1c; color: #ffffff; font-family: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; }
-    #auth-msg { margin-top: 10px; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 700; text-align: center; display: none; word-break: break-word; }
-    #auth-msg.error { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
-    #auth-msg.success { display: block; background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
-    .hidden-view { display: none !important; }
+    .tab-btn.active { background: var(--navy); color: #fff; }
+    .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .profile-item { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+    .profile-item.full { grid-column: 1 / -1; }
+    .profile-label { font-size: 11px; color: var(--muted); font-weight: 700; display: block; }
+    .profile-val { font-size: 13px; font-weight: 800; color: var(--navy); }
+    .f { margin-bottom: 10px; }
+    .f label { display: block; font-size: 12px; font-weight: 800; color: var(--navy); margin-bottom: 4px; }
+    .f input { width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border); font-family: inherit; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
-  <div id="verified-toast" class="verified-toast" role="status" aria-live="polite">تم تأكيد حساب المعلم</div>
+  <div id="green-flash" class="green-flash"></div>
 
-  <div id="scanner-screen" class="scanner-screen">
-    <main class="scanner-card">
-      <header class="brand-header">
-        <div class="emblem" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
-            <polygon points="14,3 24,8.5 24,19.5 14,25 4,19.5 4,8.5" stroke="#e39e2b" stroke-width="2" />
-            <polygon points="14,8 19.5,11 19.5,17 14,20 8.5,17 8.5,11" fill="#0b8a74" />
-            <circle cx="14" cy="14" r="2.2" fill="#ffffff" />
-          </svg>
-        </div>
-        <div class="brand-meta">
-          <h1 class="brand-title">WADIAA | تطبيق الحضور والانصراف</h1>
-        </div>
-        <button id="open-auth-modal-btn" class="account-chip-btn" type="button">
-          <span id="account-led" class="account-led" aria-hidden="true"></span>
-          <span id="account-chip-label">حساب المعلم</span>
+  <!-- الشاشة الرئيسية للحارس: الماسح وزر التفعيل فقط -->
+  <div id="main-screen" class="screen">
+    <main class="card">
+      <header class="header">
+        <h1 class="title">وادياو — الحارس</h1>
+        <button id="btn-open-auth" class="chip" type="button">
+          <span class="led"></span>
+          <span id="auth-chip-text">الحساب</span>
         </button>
       </header>
 
-      <nav class="tab-bar" aria-label="أوضاع المسح">
-        <button id="btn-tab-camera" class="tab-btn active" type="button">الكاميرا</button>
-        <button id="btn-tab-gallery" class="tab-btn" type="button">المعرض</button>
-      </nav>
+      <div id="cam-box" class="cam-box">
+        <video id="scanner-video" playsinline muted></video>
+      </div>
 
-      <section id="panel-camera" class="tab-panel active">
-        <div id="camera-viewport" class="camera-viewport" role="button" tabindex="0">
-          <video id="video-preview" playsinline muted></video>
-          <div id="scan-frame-guide" class="scan-frame-guide" aria-hidden="true"></div>
-          <div id="camera-prompt" class="camera-prompt">
-            <span class="prompt-dot" aria-hidden="true"></span>
-            <p id="camera-prompt-text" class="prompt-label">اضغط هنا لتشغيل الكاميرا</p>
-          </div>
-        </div>
-      </section>
-
-      <section id="panel-gallery" class="tab-panel">
-        <label for="gallery-file-input" class="gallery-dropzone">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#0b8a74" stroke-width="2">
-            <rect x="3" y="4" width="18" height="16" rx="3" />
-            <circle cx="8.5" cy="9.5" r="1.5" />
-            <path d="M21 15l-5-5L5 20" />
-          </svg>
-          <p class="gallery-title">اختر صورة من المعرض</p>
-        </label>
-        <input id="gallery-file-input" type="file" accept="image/*" />
-        <input id="gallery-camera-input" type="file" accept="image/*" capture="environment" />
-
-        <div class="gallery-actions-row">
-          <button id="btn-gallery-capture" class="gallery-action-btn" type="button">تصوير بالكاميرا</button>
-        </div>
-      </section>
-
-      <div id="scan-feedback" class="scan-feedback" role="status" aria-live="polite"></div>
+      <button id="btn-scanner" class="btn primary btn-full" type="button">تفعيل</button>
+      <div id="feedback" class="feedback"></div>
     </main>
   </div>
 
-  <div id="auth-modal" class="auth-modal-backdrop" role="dialog" aria-modal="true">
-    <div class="auth-modal-card">
-      <div class="auth-modal-head">
-        <h2 id="auth-modal-title" class="auth-modal-title">تطبيق الحضور والانصراف — حساب المعلم</h2>
-        <button id="close-auth-modal-btn" class="auth-close-btn" type="button">إغلاق</button>
-      </div>
-
-      <div id="auth-session-box" class="auth-session-box hidden-view">
-        <div class="profile-grid">
-          <div class="profile-item"><span class="profile-label">الدور</span><strong id="profile-role" class="profile-value">معلم (teacher)</strong></div>
-          <div class="profile-item"><span class="profile-label">رقم المدرسة</span><strong id="profile-school-num" class="profile-value" dir="ltr">—</strong></div>
-          <div class="profile-item full-width"><span class="profile-label">عنوان الإيميل</span><strong id="auth-user-email" class="profile-value" dir="ltr">—</strong></div>
-        </div>
-
-        <div id="verify-alert-box" style="display:none; margin-top:8px; padding:8px; background:#fff3cd; border:1px solid #ffeeba; border-radius:8px; color:#856404; font-size:12px;">
-          لم يتم تأكيد بريدك الإلكتروني بعد. بمجرد التأكيد سيتم التحقق من حساب المعلم تلقائياً.<br />
-          <div style="margin-top:6px; display:flex; gap:6px;">
-            <button id="btn-resend-verify" type="button" style="padding:4px 8px; font-size:11px; background:#fff; border:1px solid #ccc; border-radius:4px; cursor:pointer;">إعادة إرسال الرابط</button>
-            <button id="btn-check-verify" type="button" style="padding:4px 8px; font-size:11px; background:#fff; border:1px solid #ccc; border-radius:4px; cursor:pointer;">تم التأكيد؟ تحقّق</button>
-          </div>
-        </div>
-
-        <button id="btn-auth-logout" class="auth-logout-btn" type="button">تسجيل الخروج</button>
-      </div>
-
-      <div id="auth-forms-wrapper">
-        <div class="role-locked-box">
-          <span>الدخول المسموح</span>
-          <span class="role-locked-badge">حساب المعلم فقط</span>
-        </div>
-
-        <form id="auth-login-form">
-          <div class="auth-field">
-            <label for="login-email">البريد الإلكتروني للمعلم</label>
-            <input id="login-email" type="email" required autocomplete="email" />
-          </div>
-          <div class="auth-field">
-            <label for="login-password">كلمة المرور</label>
-            <div class="password-input-wrap">
-              <input id="login-password" type="password" required autocomplete="current-password" />
-              <button type="button" class="toggle-pass-btn" data-target="login-password">إظهار</button>
-            </div>
-          </div>
-          <button id="btn-login-submit" class="auth-submit-btn" type="submit">دخول المعلم</button>
-          <button id="btn-forgot-password" class="auth-link-btn" type="button">نسيت كلمة المرور؟</button>
-        </form>
-      </div>
-      <div id="auth-msg"></div>
-    </div>
-  </div>
-
-  <script>
-    const WADIAA_EMAILJS_CONFIG = Object.freeze({
-      ENABLED: true,
-      PUBLIC_KEY: "BGpzO6JDh61fk6o1Y",
-      SERVICE_ID: "service_4q9eseo",
-      TEMPLATE_ID: "template_c9p5uke"
-    });
-
-    const isEmailJsConfigured =
-      WADIAA_EMAILJS_CONFIG.ENABLED &&
-      Boolean(WADIAA_EMAILJS_CONFIG.PUBLIC_KEY) &&
-      Boolean(WADIAA_EMAILJS_CONFIG.SERVICE_ID) &&
-      Boolean(WADIAA_EMAILJS_CONFIG.TEMPLATE_ID) &&
-      !WADIAA_EMAILJS_CONFIG.SERVICE_ID.startsWith("YOUR_") &&
-      !WADIAA_EMAILJS_CONFIG.TEMPLATE_ID.startsWith("YOUR_");
-
-    if (window.emailjs && WADIAA_EMAILJS_CONFIG.ENABLED && WADIAA_EMAILJS_CONFIG.PUBLIC_KEY) {
-      window.emailjs.init({ publicKey: WADIAA_EMAILJS_CONFIG.PUBLIC_KEY });
-    }
-
-    const WADIAA_DIRECTOR_PROTOCOL = Object.freeze({
-      SIGNED_PREFIX: "WADIAA_SIGNED:",
-      UNIFIED_PREFIX: "WADIAA_UNIFIED:",
-      ENC_PREFIX: "WADIAA_ENC:",
-      AES_PREFIX: "WADIAA_AES_V1:",
-      NUMERIC_HEADER: "9",
-      AES_PASSPHRASE: "WADIAA_ULTRA_SECURE_2026_KEY",
-      AES_SALT: "WADIAA_SALT_V1",
-      DEFAULT_SOURCE_EMAIL: "wadiaawadiaa930@gmail.com",
-      SOURCE_EMAIL_KEY: "wadiaa_dir_authorized_source_email_v1",
-      SERVER_PUBLIC_KEY_JWK: null,
-      DEV_HMAC_SECRET: "WADIAA_DEV_SECRET_2026",
-      GENERATOR_SECRET: "WADIAA_UNIFIED_SECRET_KEY",
-      FIXED_SCHOOL_KEY: "wadiaa_teacher_school_num_v1",
-      PROFILE_KEY: "wadiaa_teacher_profile_v1",
-      ATTENDANCE_STATE_KEY: "wadiaa_attendance_state_v1"
-    });
-
-    const DEFAULT_CAMERA_LABEL = "اضغط هنا لتشغيل الكاميرا";
-    const scanFeedback = document.getElementById("scan-feedback");
-    const cameraViewport = document.getElementById("camera-viewport");
-
-    let verifiedToastTimer = null;
-    let greenFlashTimer = null;
-    let recentScanMap = new Map();
-    let isDispatchingAttendance = false;
-    window.__wadiaaTeacherReady = false;
-    window.__wadiaaTeacherUid = "";
-
-    function normalizeSchoolDigits(val) {
-      return String(val || "").replace(/[^0-9]/g, "").trim();
-    }
-
-    function normalizeEmail(val) {
-      return String(val || "").trim().toLowerCase();
-    }
-
-    function getAuthorizedSourceEmail() {
-      const cached = normalizeEmail(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.SOURCE_EMAIL_KEY) || "");
-      return cached || WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL;
-    }
-
-    window.wadiaaDirSetAuthorizedSourceConfig = function (email) {
-      const cleaned = normalizeEmail(email);
-      if (cleaned) localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.SOURCE_EMAIL_KEY, cleaned);
-    };
-
-    window.wadiaaDirShowVerifiedOnce = function (uid) {
-      if (!uid) return;
-      const key = "wadiaa_teacher_verified_toast_shown_" + uid;
-      try { if (sessionStorage.getItem(key) === "1") return; sessionStorage.setItem(key, "1"); } catch (_) {}
-      const toast = document.getElementById("verified-toast");
-      if (!toast) return;
-      if (verifiedToastTimer) clearTimeout(verifiedToastTimer);
-      toast.classList.add("show");
-      verifiedToastTimer = setTimeout(() => toast.classList.remove("show"), 4000);
-    };
-
-    function flashScannerGreen() {
-      if (!cameraViewport) return;
-      cameraViewport.classList.remove("scanned-ok");
-      void cameraViewport.offsetWidth;
-      cameraViewport.classList.add("scanned-ok");
-      if (greenFlashTimer) clearTimeout(greenFlashTimer);
-      greenFlashTimer = setTimeout(() => {
-        cameraViewport.classList.remove("scanned-ok");
-      }, 1500);
-    }
-
-    function showScanFeedback(msg, isError) {
-      if (!scanFeedback) return;
-      scanFeedback.textContent = msg;
-      scanFeedback.className = "scan-feedback " + (isError ? "error" : "info");
-    }
-
-    function getActiveSchoolNum() {
-      return normalizeSchoolDigits(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY) || "");
-    }
-
-    window.wadiaaSyncTeacherProfile = function (profile) {
-      const schoolNum = normalizeSchoolDigits((profile && profile.schoolNum) || "");
-      if (profile && profile.isVerified && schoolNum) {
-        localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY, schoolNum);
-        localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.PROFILE_KEY, JSON.stringify({
-          role: "teacher",
-          schoolNum,
-          uid: profile.uid || ""
-        }));
-        window.__wadiaaTeacherReady = true;
-        window.__wadiaaTeacherUid = profile.uid || "";
-      } else {
-        localStorage.removeItem(WADIAA_DIRECTOR_PROTOCOL.FIXED_SCHOOL_KEY);
-        localStorage.removeItem(WADIAA_DIRECTOR_PROTOCOL.PROFILE_KEY);
-        window.__wadiaaTeacherReady = false;
-        window.__wadiaaTeacherUid = "";
-      }
-      document.getElementById("profile-role").textContent = profile && profile.isVerified ? "معلم (teacher)" : "—";
-      document.getElementById("profile-school-num").textContent = schoolNum || "—";
-    };
-
-    function base64UrlToBytes(b64url) {
-      const padded = String(b64url || "").replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(b64url.length / 4) * 4, "=");
-      const binary = atob(padded);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      return bytes;
-    }
-
-    function digitsToBytes(digitsStr) {
-      const cleaned = String(digitsStr || "").replace(/[^0-9]/g, "");
-      if (!cleaned.startsWith(WADIAA_DIRECTOR_PROTOCOL.NUMERIC_HEADER)) return null;
-      const body = cleaned.slice(WADIAA_DIRECTOR_PROTOCOL.NUMERIC_HEADER.length);
-      if (body.length < 3 || body.length % 3 !== 0) return null;
-      const out = new Uint8Array(body.length / 3);
-      for (let i = 0; i < out.length; i++) {
-        const val = parseInt(body.slice(i * 3, i * 3 + 3), 10);
-        if (!Number.isFinite(val) || val < 0 || val > 255) return null;
-        out[i] = val;
-      }
-      return out;
-    }
-
-    function extractEncryptedToken(rawText) {
-      const trimmed = String(rawText || "").trim();
-      if (!trimmed) return "";
-      if (/^https?:\/\//i.test(trimmed)) {
-        try {
-          const u = new URL(trimmed);
-          const q = u.searchParams.get("d") || u.searchParams.get("payload") || u.searchParams.get("qr") || "";
-          if (q) return decodeURIComponent(q).trim();
-          if (u.hash && u.hash.length > 1) return decodeURIComponent(u.hash.slice(1)).trim();
-        } catch (_) {}
-      }
-      return trimmed;
-    }
-
-    const teacherAesKeyCache = new Map();
-    async function deriveAesKey(schoolNum, authorizedEmail) {
-      const s = normalizeSchoolDigits(schoolNum);
-      const em = normalizeEmail(authorizedEmail);
-      const keyId = `${s}|${em}`;
-      if (teacherAesKeyCache.has(keyId)) return teacherAesKeyCache.get(keyId);
-      const enc = new TextEncoder();
-      const material = `${WADIAA_DIRECTOR_PROTOCOL.AES_PASSPHRASE}|${s}|${em}`;
-      const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
-      const derived = await crypto.subtle.deriveKey(
-        { name: "PBKDF2", salt: enc.encode(WADIAA_DIRECTOR_PROTOCOL.AES_SALT), iterations: 120000, hash: "SHA-256" },
-        baseKey,
-        { name: "AES-GCM", length: 256 },
-        false,
-        ["decrypt"]
-      );
-      teacherAesKeyCache.set(keyId, derived);
-      return derived;
-    }
-
-    async function decryptNumericAesPayload(digitsStr, activeSchoolNum, authorizedEmail) {
-      if (!window.crypto?.subtle) return null;
-      const packed = digitsToBytes(digitsStr);
-      if (!packed || packed.length < 14) return null;
-
-      const ivLen = packed[0];
-      if (ivLen < 8 || ivLen > 24 || 1 + ivLen >= packed.length) return null;
-      const iv = packed.slice(1, 1 + ivLen);
-      const cipherBytes = packed.slice(1 + ivLen);
-
-      const schools = Array.from(new Set([normalizeSchoolDigits(activeSchoolNum), ""]));
-      const emails = Array.from(new Set([normalizeEmail(authorizedEmail), WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL, ""]));
-
-      for (const s of schools) {
-        for (const em of emails) {
-          const key = await deriveAesKey(s, em);
-          for (const useAad of [true, false]) {
-            try {
-              const params = useAad ? { name: "AES-GCM", iv, additionalData: iv } : { name: "AES-GCM", iv };
-              const plainBuf = await crypto.subtle.decrypt(params, key, cipherBytes);
-              const parsed = JSON.parse(new TextDecoder("utf-8").decode(plainBuf));
-              if (parsed && typeof parsed === "object") return parsed;
-            } catch (_) {}
-          }
-        }
-      }
-      return null;
-    }
-
-    async function decryptAesV1(token, activeSchoolNum, authorizedEmail) {
-      if (!window.crypto?.subtle) return null;
-      const body = token.slice(WADIAA_DIRECTOR_PROTOCOL.AES_PREFIX.length).trim();
-      const dotIdx = body.indexOf(".");
-      if (dotIdx <= 0) return null;
-      const ivPart = body.slice(0, dotIdx);
-      const iv = base64UrlToBytes(ivPart);
-      const cipherBytes = base64UrlToBytes(body.slice(dotIdx + 1));
-
-      const schools = Array.from(new Set([normalizeSchoolDigits(activeSchoolNum), ""]));
-      const emails = Array.from(new Set([normalizeEmail(authorizedEmail), WADIAA_DIRECTOR_PROTOCOL.DEFAULT_SOURCE_EMAIL, ""]));
-
-      for (const s of schools) {
-        for (const em of emails) {
-          const key = await deriveAesKey(s, em);
-          for (const useAad of [true, false]) {
-            try {
-              const params = useAad ? { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(ivPart) } : { name: "AES-GCM", iv };
-              const plainBuf = await crypto.subtle.decrypt(params, key, cipherBytes);
-              const parsed = JSON.parse(new TextDecoder("utf-8").decode(plainBuf));
-              if (parsed && typeof parsed === "object") return parsed;
-            } catch (_) {}
-          }
-        }
-      }
-      return null;
-    }
-
-    async function verifyServerSignature(payloadPart, sigPart) {
-      const encoder = new TextEncoder();
-      const payloadBytes = encoder.encode(payloadPart);
-      const sigBytes = base64UrlToBytes(sigPart);
-      if (WADIAA_DIRECTOR_PROTOCOL.SERVER_PUBLIC_KEY_JWK && window.crypto?.subtle) {
-        const jwk = WADIAA_DIRECTOR_PROTOCOL.SERVER_PUBLIC_KEY_JWK;
-        const algParams = jwk.crv === "Ed25519" ? { name: "Ed25519" } : { name: "ECDSA", hash: { name: "SHA-256" } };
-        const key = await crypto.subtle.importKey("jwk", jwk, algParams, false, ["verify"]);
-        return crypto.subtle.verify(algParams, key, sigBytes, payloadBytes);
-      }
-      if (WADIAA_DIRECTOR_PROTOCOL.DEV_HMAC_SECRET && window.crypto?.subtle) {
-        const key = await crypto.subtle.importKey("raw", encoder.encode(WADIAA_DIRECTOR_PROTOCOL.DEV_HMAC_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-        return crypto.subtle.verify("HMAC", key, sigBytes, payloadBytes);
-      }
-      return false;
-    }
-
-    function decryptGeneratorXor(payload, keyStr) {
-      try {
-        const decodedBytes = atob(payload);
-        const key = keyStr || WADIAA_DIRECTOR_PROTOCOL.GENERATOR_SECRET;
-        let out = "";
-        for (let i = 0; i < decodedBytes.length; i++) {
-          out += String.fromCharCode(decodedBytes.charCodeAt(i) ^ key.charCodeAt(i % key.length));
-        }
-        return JSON.parse(decodeURIComponent(escape(out)));
-      } catch (_) {
-        try { return JSON.parse(payload); } catch (_) { return null; }
-      }
-    }
-
-    function parsePlainQrJsonIfAny(trimmed) {
-      try {
-        const obj = JSON.parse(trimmed);
-        if (obj && typeof obj === "object") return obj;
-      } catch (_) {}
-      if (/^https?:\/\//i.test(trimmed)) {
-        try {
-          const u = new URL(trimmed);
-          const sNum = normalizeSchoolDigits(u.searchParams.get("school") || u.searchParams.get("schoolNum") || "");
-          const pin = String(u.searchParams.get("pin") || "").trim();
-          const student = String(u.searchParams.get("student") || u.searchParams.get("studentName") || "").trim();
-          const parentEmail = normalizeEmail(u.searchParams.get("parentEmail") || u.searchParams.get("parent_email") || "");
-          const authEmail = normalizeEmail(u.searchParams.get("authEmail") || u.searchParams.get("sourceEmail") || "");
-          if (sNum || pin || student || parentEmail || authEmail) {
-            return {
-              schoolNum: sNum,
-              pin,
-              studentId: `${sNum}_${pin || "0"}_${student || "0"}`,
-              studentName: student ? `تلميذ رقم ${student}` : "الطفل",
-              parentEmail,
-              sourceEmail: authEmail
-            };
-          }
-        } catch (_) {}
-      }
-      return null;
-    }
-
-    async function decryptPayloadAsync(rawText, sourceLabel = "") {
-      if (typeof rawText !== "string") return null;
-      const trimmed = extractEncryptedToken(rawText);
-      const activeSchoolNum = getActiveSchoolNum();
-      const fallbackAuthorizedEmail = getAuthorizedSourceEmail();
-      const prefixTag = sourceLabel ? `[${sourceLabel}] ` : "";
-
-      if (!activeSchoolNum) {
-        showScanFeedback(`${prefixTag}تعذر تحديد رقم مدرسة المعلم في الحساب.`, true);
-        return null;
-      }
-
-      let parsed = null;
-      let strictSigned = false;
-
-      if (/^9[0-9]{15,}$/.test(trimmed)) {
-        parsed = await decryptNumericAesPayload(trimmed, activeSchoolNum, fallbackAuthorizedEmail);
-        if (!parsed) { showScanFeedback(`${prefixTag}تعذر فك تشفير الرمز الرقمي.`, true); return null; }
-      } else if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.AES_PREFIX)) {
-        parsed = await decryptAesV1(trimmed, activeSchoolNum, fallbackAuthorizedEmail);
-        if (!parsed) { showScanFeedback(`${prefixTag}تعذر فك تشفير الرمز.`, true); return null; }
-      } else if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX)) {
-        strictSigned = true;
-        const tokenBody = trimmed.slice(WADIAA_DIRECTOR_PROTOCOL.SIGNED_PREFIX.length).trim();
-        const dotIdx = tokenBody.indexOf(".");
-        if (dotIdx <= 0) { showScanFeedback(`${prefixTag}صيغة توقيع غير صالحة`, true); return null; }
-        const payloadPart = tokenBody.slice(0, dotIdx);
-        const sigPart = tokenBody.slice(dotIdx + 1);
-        let isValidSig = false;
-        try { isValidSig = await verifyServerSignature(payloadPart, sigPart); } catch (_) { isValidSig = false; }
-        if (!isValidSig) { showScanFeedback(`${prefixTag}فشل التحقق من التوقيع`, true); return null; }
-        try { parsed = JSON.parse(new TextDecoder("utf-8").decode(base64UrlToBytes(payloadPart))); }
-        catch (_) { showScanFeedback(`${prefixTag}تعذر قراءة المحتوى`, true); return null; }
-      } else if (trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.UNIFIED_PREFIX) || trimmed.startsWith(WADIAA_DIRECTOR_PROTOCOL.ENC_PREFIX)) {
-        const payload = trimmed.replace(WADIAA_DIRECTOR_PROTOCOL.UNIFIED_PREFIX, "").replace(WADIAA_DIRECTOR_PROTOCOL.ENC_PREFIX, "").trim();
-        parsed = decryptGeneratorXor(payload, activeSchoolNum);
-        if (!parsed) parsed = decryptGeneratorXor(payload, WADIAA_DIRECTOR_PROTOCOL.GENERATOR_SECRET);
-      } else {
-        parsed = parsePlainQrJsonIfAny(trimmed);
-      }
-
-      if (!parsed || typeof parsed !== "object") { showScanFeedback(`${prefixTag}تم رفض الرمز`, true); return null; }
-
-      const qrAuthorizedEmail = normalizeEmail(parsed.sourceEmail || parsed.authorizedEmail || parsed.authEmail || "");
-      if (strictSigned && qrAuthorizedEmail && qrAuthorizedEmail !== fallbackAuthorizedEmail) {
-        showScanFeedback(`${prefixTag}البريد المعتمد في الرمز غير مطابق`, true);
-        return null;
-      }
-
-      const payloadSchool = normalizeSchoolDigits(parsed.schoolNum || parsed.school || parsed.schoolNumber || parsed.s || "");
-      if (!payloadSchool || payloadSchool !== activeSchoolNum) {
-        showScanFeedback(`${prefixTag}رقم المدرسة في الرمز (${payloadSchool || "—"}) لا يطابق مدرسة المعلم (${activeSchoolNum})`, true);
-        return null;
-      }
-
-      const firstName = String(parsed.firstName || parsed.first_name || parsed.fn || "").trim();
-      const lastName = String(parsed.lastName || parsed.last_name || parsed.ln || "").trim();
-      const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
-      const studentName = String(parsed.studentName || parsed.student_name || parsed.t || fullName || parsed.ref || "الطفل").trim();
-      const studentNum = String(parsed.studentNum || parsed.student_num || parsed.n || "").trim();
-      const parentEmail = normalizeEmail(parsed.parentEmail || parsed.parent_email || parsed.pe || parsed.email || parsed.e || "");
-      const studentId = String(parsed.studentId || parsed.student_id || parsed.docId || parsed.i || `${payloadSchool}_${studentNum || studentName}`).trim();
-
-      return {
-        schoolNum: activeSchoolNum,
-        authorizedEmail: qrAuthorizedEmail || fallbackAuthorizedEmail,
-        parentEmail,
-        studentId,
-        studentName
-      };
-    }
-
-    function loadAttendanceStateMap() {
-      try { return JSON.parse(localStorage.getItem(WADIAA_DIRECTOR_PROTOCOL.ATTENDANCE_STATE_KEY) || "{}"); }
-      catch (_) { return {}; }
-    }
-
-    function saveAttendanceStateMap(map) {
-      try { localStorage.setItem(WADIAA_DIRECTOR_PROTOCOL.ATTENDANCE_STATE_KEY, JSON.stringify(map)); }
-      catch (_) {}
-    }
-
-    function format24HourTime(dateObj) {
-      const hh = String(dateObj.getHours()).padStart(2, "0");
-      const mm = String(dateObj.getMinutes()).padStart(2, "0");
-      const ss = String(dateObj.getSeconds()).padStart(2, "0");
-      return `${hh}:${mm}:${ss}`;
-    }
-
-    function toggleChildAttendance(schoolNum, studentId) {
-      const stateMap = loadAttendanceStateMap();
-      const key = `${schoolNum}__${studentId}`;
-      const prev = stateMap[key] || { lastAction: "exit", count: 0 };
-      const nextAction = prev.lastAction === "entry" ? "exit" : "entry";
-      const now = new Date();
-      const time = format24HourTime(now);
-      const day = String(now.getDate()).padStart(2, "0");
-      const month = String(now.getMonth() + 1).padStart(2, "0");
-      const year = String(now.getFullYear());
-      const fullDate = `${day}/${month}/${year}`;
-
-      stateMap[key] = {
-        lastAction: nextAction,
-        lastTime: time,
-        lastDate: fullDate,
-        count: (Number(prev.count) || 0) + 1,
-        updatedAt: Date.now()
-      };
-      saveAttendanceStateMap(stateMap);
-
-      return {
-        action: nextAction,
-        statusLabel: nextAction === "entry" ? "تسجيل الدخول" : "تسجيل الخروج",
-        time, day, month, year, fullDate
-      };
-    }
-
-    async function sendParentAttendanceEmail(payload) {
-      if (!payload.parentEmail) return { sent: false, reason: "missing_parent_email" };
-      if (!isEmailJsConfigured || !window.emailjs) return { sent: false, reason: "missing_service_or_template_id" };
-      const adminEmail = normalizeEmail(payload.authorizedEmail) || getAuthorizedSourceEmail();
-      const isEntry = payload.action === "entry";
-
-      const messageText = isEntry
-        ? `دخول إلى المدرسة — الاسم واللقب: ${payload.studentName} | وقت الدخول: ${payload.time}`
-        : `خروج من المدرسة — الاسم واللقب: ${payload.studentName} | وقت الخروج: ${payload.time} | التاريخ: اليوم ${payload.day} / الشهر ${payload.month} / السنة ${payload.year}`;
-
-      const templateParams = {
-        to_email: payload.parentEmail,
-        parentEmail: payload.parentEmail,
-        reply_to: adminEmail,
-        cc_email: adminEmail,
-        school_num: payload.schoolNum,
-        student_name: payload.studentName,
-        status: payload.statusLabel,
-        action: payload.action,
-        time: payload.time,
-        date: payload.fullDate,
-        day: payload.day,
-        month: payload.month,
-        year: payload.year,
-        message: messageText
-      };
-      try {
-        await window.emailjs.send(WADIAA_EMAILJS_CONFIG.SERVICE_ID, WADIAA_EMAILJS_CONFIG.TEMPLATE_ID, templateParams);
-        return { sent: true };
-      } catch (err) {
-        return { sent: false, reason: err?.message || "error" };
-      }
-    }
-
-    const modal = document.getElementById("auth-modal");
-    const openBtn = document.getElementById("open-auth-modal-btn");
-    const closeBtn = document.getElementById("close-auth-modal-btn");
-    const formsWrapper = document.getElementById("auth-forms-wrapper");
-
-    window.wadiaaDirSetAuthModalOpen = (isOpen) => { if (modal) modal.classList.toggle("open", isOpen); };
-    window.wadiaaDirSetAuthFormsVisible = (isVisible) => formsWrapper && formsWrapper.classList.toggle("hidden-view", !isVisible);
-
-    openBtn.addEventListener("click", () => window.wadiaaDirSetAuthModalOpen(true));
-    closeBtn.addEventListener("click", () => window.wadiaaDirSetAuthModalOpen(false));
-    modal.addEventListener("click", (e) => { if (e.target === modal) window.wadiaaDirSetAuthModalOpen(false); });
-
-    document.addEventListener("click", (e) => {
-      const btn = e.target.closest ? e.target.closest(".toggle-pass-btn") : null;
-      if (!btn) return;
-      const inputEl = document.getElementById(btn.getAttribute("data-target"));
-      if (inputEl) inputEl.type = inputEl.type === "password" ? "text" : "password";
-    });
-
-    const btnTabCamera = document.getElementById("btn-tab-camera");
-    const btnTabGallery = document.getElementById("btn-tab-gallery");
-    const panelCamera = document.getElementById("panel-camera");
-    const panelGallery = document.getElementById("panel-gallery");
-    const videoPreview = document.getElementById("video-preview");
-    const cameraPrompt = document.getElementById("camera-prompt");
-    const cameraPromptText = document.getElementById("camera-prompt-text");
-    const galleryFileInput = document.getElementById("gallery-file-input");
-    const galleryCameraInput = document.getElementById("gallery-camera-input");
-    const btnGalleryCapture = document.getElementById("btn-gallery-capture");
-    const offscreenCanvas = document.createElement("canvas");
-    const offscreenCtx = offscreenCanvas.getContext("2d", { willReadFrequently: true });
-    const barcodeDetector = ("BarcodeDetector" in window) ? new window.BarcodeDetector({ formats: ["qr_code"] }) : null;
-
-    let activeStream = null, isScanning = false, isStarting = false, scanTimerId = null;
-
-    function setCameraPrompt(text) { cameraPromptText.textContent = text; cameraPrompt.classList.remove("hidden"); }
-    function stopCameraTracks() {
-      isScanning = false;
-      if (scanTimerId !== null) { clearTimeout(scanTimerId); scanTimerId = null; }
-      if (activeStream) { activeStream.getTracks().forEach((t) => t.stop()); activeStream = null; }
-      videoPreview.srcObject = null;
-      videoPreview.classList.remove("visible");
-      cameraViewport.classList.remove("live");
-    }
-
-    async function ensureTeacherReadyForAction() {
-      if (typeof window.wadiaaEnsureTeacherReadyForScan === "function") {
-        const res = await window.wadiaaEnsureTeacherReadyForScan();
-        if (res && res.ok) return true;
-        stopCameraTracks();
-        showScanFeedback(res?.message || "هذا التطبيق مخصص لحساب المعلم فقط.", true);
-        window.wadiaaDirSetAuthModalOpen(true);
-        return false;
-      }
-      stopCameraTracks();
-      showScanFeedback("يرجى تسجيل الدخول بحساب المعلم أولاً.", true);
-      window.wadiaaDirSetAuthModalOpen(true);
-      return false;
-    }
-
-    async function decodeQrFromCanvas(canvas, imgData, allowInvertBoth = false) {
-      if (barcodeDetector) {
-        try {
-          const detections = await barcodeDetector.detect(canvas);
-          const hit = detections?.find((d) => d && d.rawValue);
-          if (hit?.rawValue) return String(hit.rawValue).trim();
-        } catch (_) {}
-      }
-      if (typeof window.jsQR === "function") {
-        let code = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: "dontInvert" });
-        if (!code && allowInvertBoth) code = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: "attemptBoth" });
-        if (code && code.data) return String(code.data).trim();
-      }
-      return "";
-    }
-
-    async function handleScannedDataAsync(rawQrValue, sourceLabel = "") {
-      if (isDispatchingAttendance) return false;
-      isDispatchingAttendance = true;
-      try {
-        if (!(await ensureTeacherReadyForAction())) return false;
-
-        const normalizedQr = extractEncryptedToken(rawQrValue);
-        const nowMs = Date.now();
-        const prevScanMs = recentScanMap.get(normalizedQr) || 0;
-        if (nowMs - prevScanMs < 1500) return false;
-
-        const decrypted = await decryptPayloadAsync(normalizedQr, sourceLabel);
-        if (!decrypted) return false;
-
-        recentScanMap.set(normalizedQr, nowMs);
-        flashScannerGreen();
-
-        const attendance = toggleChildAttendance(decrypted.schoolNum, decrypted.studentId);
-        const mailRes = await sendParentAttendanceEmail({
-          schoolNum: decrypted.schoolNum,
-          authorizedEmail: decrypted.authorizedEmail,
-          parentEmail: decrypted.parentEmail,
-          studentName: decrypted.studentName,
-          ...attendance
-        });
-
-        let logOk = false;
-        if (typeof window.wadiaaLogAttendanceToFirestore === "function") {
-          logOk = await window.wadiaaLogAttendanceToFirestore({
-            schoolNum: decrypted.schoolNum,
-            studentId: decrypted.studentId,
-            studentName: decrypted.studentName,
-            parentEmail: decrypted.parentEmail,
-            action: attendance.action,
-            time: attendance.time,
-            date: attendance.fullDate,
-            emailSent: mailRes.sent
-          });
-        }
-
-        const tag = sourceLabel ? `[${sourceLabel}] ` : "";
-        const mailNote = !decrypted.parentEmail
-          ? " (لا يوجد بريد ولي أمر في الرمز)"
-          : (!isEmailJsConfigured
-            ? " (إعدادات EmailJS غير مكتملة)"
-            : (mailRes.sent ? ` — أُرسل إلى ${decrypted.parentEmail}` : ` — فشل الإرسال (${mailRes.reason})`));
-        const logNote = logOk ? " | سُجّل في attendance_logs" : " | تعذر حفظ السجل";
-        const datePart = attendance.action === "exit" ? ` | اليوم ${attendance.day}/${attendance.month}/${attendance.year}` : "";
-
-        showScanFeedback(`${tag}${attendance.statusLabel}: ${decrypted.studentName} — الوقت: ${attendance.time}${datePart}${mailNote}${logNote}`, false);
-        return true;
-      } finally {
-        isDispatchingAttendance = false;
-      }
-    }
-
-    async function launchCamera() {
-      if (isStarting || isScanning) return;
-      isStarting = true;
-      setCameraPrompt("جاري تشغيل الكاميرا...");
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false })
-          .catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
-        activeStream = stream;
-        videoPreview.srcObject = stream;
-        await videoPreview.play();
-        videoPreview.classList.add("visible");
-        cameraViewport.classList.add("live");
-        cameraPrompt.classList.add("hidden");
-        isScanning = true;
-        const scanStep = async () => {
-          if (!isScanning) return;
-          if (videoPreview.readyState === videoPreview.HAVE_ENOUGH_DATA && videoPreview.videoWidth > 0) {
-            const maxDim = 800;
-            const scale = Math.min(1, maxDim / Math.max(videoPreview.videoWidth, videoPreview.videoHeight));
-            offscreenCanvas.width = Math.max(1, Math.floor(videoPreview.videoWidth * scale));
-            offscreenCanvas.height = Math.max(1, Math.floor(videoPreview.videoHeight * scale));
-            offscreenCtx.drawImage(videoPreview, 0, 0, offscreenCanvas.width, offscreenCanvas.height);
-            const imgData = offscreenCtx.getImageData(0, 0, offscreenCanvas.width, offscreenCanvas.height);
-            const qrData = await decodeQrFromCanvas(offscreenCanvas, imgData, true);
-            if (qrData) await handleScannedDataAsync(qrData, "الكاميرا");
-          }
-          scanTimerId = setTimeout(scanStep, 90);
-        };
-        scanTimerId = setTimeout(scanStep, 60);
-      } catch (_) {
-        stopCameraTracks();
-        setCameraPrompt(DEFAULT_CAMERA_LABEL);
-        showScanFeedback("تعذر تشغيل الكاميرا. تأكد من منح الإذن أو استخدم المعرض.", true);
-      } finally { isStarting = false; }
-    }
-
-    async function scanGalleryFile(file, sourceLabel = "المعرض") {
-      showScanFeedback("جاري قراءة الرمز...", false);
-      if (typeof createImageBitmap === "function") {
-        try {
-          const bitmap = await createImageBitmap(file);
-          const maxDim = 1280;
-          const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-          offscreenCanvas.width = Math.max(1, Math.floor(bitmap.width * scale));
-          offscreenCanvas.height = Math.max(1, Math.floor(bitmap.height * scale));
-          offscreenCtx.drawImage(bitmap, 0, 0, offscreenCanvas.width, offscreenCanvas.height);
-          bitmap.close?.();
-          const imgData = offscreenCtx.getImageData(0, 0, offscreenCanvas.width, offscreenCanvas.height);
-          const qrData = await decodeQrFromCanvas(offscreenCanvas, imgData, true);
-          if (qrData) { await handleScannedDataAsync(qrData, sourceLabel); return; }
-        } catch (_) {}
-      }
-
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = async () => {
-        try {
-          const maxDim = 1280;
-          const natW = img.naturalWidth || img.width, natH = img.naturalHeight || img.height;
-          const scale = Math.min(1, maxDim / Math.max(natW, natH));
-          offscreenCanvas.width = Math.max(1, Math.floor(natW * scale));
-          offscreenCanvas.height = Math.max(1, Math.floor(natH * scale));
-          offscreenCtx.drawImage(img, 0, 0, offscreenCanvas.width, offscreenCanvas.height);
-          const imgData = offscreenCtx.getImageData(0, 0, offscreenCanvas.width, offscreenCanvas.height);
-          const qrData = await decodeQrFromCanvas(offscreenCanvas, imgData, true);
-          if (qrData) await handleScannedDataAsync(qrData, sourceLabel);
-          else showScanFeedback("لم يتم العثور على رمز QR في الصورة.", true);
-        } finally { URL.revokeObjectURL(url); }
-      };
-      img.src = url;
-    }
-
-    btnTabCamera.addEventListener("click", () => {
-      btnTabCamera.classList.add("active");
-      btnTabGallery.classList.remove("active");
-      panelCamera.classList.add("active");
-      panelGallery.classList.remove("active");
-      if (!isScanning) setCameraPrompt(DEFAULT_CAMERA_LABEL);
-    });
-    btnTabGallery.addEventListener("click", async () => {
-      stopCameraTracks();
-      btnTabGallery.classList.add("active");
-      btnTabCamera.classList.remove("active");
-      panelGallery.classList.add("active");
-      panelCamera.classList.remove("active");
-      await ensureTeacherReadyForAction();
-    });
-    cameraViewport.addEventListener("click", async () => {
-      if (isScanning) return;
-      if (!(await ensureTeacherReadyForAction())) return;
-      launchCamera();
-    });
-    btnGalleryCapture.addEventListener("click", async () => {
-      if (!(await ensureTeacherReadyForAction())) return;
-      galleryCameraInput.value = "";
-      galleryCameraInput.click();
-    });
-    galleryFileInput.addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) scanGalleryFile(f, "المعرض"); });
-    galleryCameraInput.addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) scanGalleryFile(f, "كاميرا الهاتف"); });
-
-    window.wadiaaReceiveExternalQr = async function (rawQrValue) {
-      if (!rawQrValue) return;
-      await handleScannedDataAsync(String(rawQrValue), "كاميرا الهاتف");
-    };
-
-    window.addEventListener("DOMContentLoaded", () => {
-      const params = new URLSearchParams(window.location.search);
-      const extQr = params.get("qr") || params.get("d") || (window.location.hash && window.location.hash.length > 1 ? decodeURIComponent(window.location.hash.slice(1)) : "");
-      if (extQr) setTimeout(() => window.wadiaaReceiveExternalQr(extQr), 400);
-    });
-  </script>
-
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import {
-      getAuth, signInWithEmailAndPassword, sendPasswordResetEmail,
-      sendEmailVerification, signOut, onAuthStateChanged,
-      setPersistence, browserLocalPersistence
-    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import {
-      getFirestore, doc, getDoc, collection, addDoc, serverTimestamp
-    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-
-    const firebaseConfig = {
-      apiKey: "AIzaSyCIUnZakFSFIBM9AG_vW2gRBOKt8nzgKCs",
-      authDomain: "wadiaa-files-bbc17.firebaseapp.com",
-      projectId: "wadiaa-files-bbc17",
-      storageBucket: "wadiaa-files-bbc17.firebasestorage.app",
-      messagingSenderId: "15359736142",
-      appId: "1:15359736142:web:f154bc0cf90391819d861f",
-      measurementId: "G-JP83NJ1CK3"
-    };
-
-    const app = initializeApp(firebaseConfig, "wadiaa-teacher-attendance-app");
-    const auth = getAuth(app);
-    const db = getFirestore(app);
-
-    setPersistence(auth, browserLocalPersistence).catch(() => {});
-
-    const openAuthBtn = document.getElementById("open-auth-modal-btn");
-    const accountChipLabel = document.getElementById("account-chip-label");
-    const galleryDropzoneEl = document.querySelector(".gallery-dropzone");
-    const sessionBox = document.getElementById("auth-session-box");
-    const userEmailSpan = document.getElementById("auth-user-email");
-    const loginForm = document.getElementById("auth-login-form");
-    const loginSubmitBtn = document.getElementById("btn-login-submit");
-    const forgotBtn = document.getElementById("btn-forgot-password");
-    const logoutBtn = document.getElementById("btn-auth-logout");
-    const authMsg = document.getElementById("auth-msg");
-    const verifyAlertBox = document.getElementById("verify-alert-box");
-    const btnResendVerify = document.getElementById("btn-resend-verify");
-    const btnCheckVerify = document.getElementById("btn-check-verify");
-
-    let currentUser = null;
-    let verifyPollTimer = null;
-
-    function showAuthMsg(text, isError) {
-      authMsg.textContent = text;
-      authMsg.className = isError ? "error" : "success";
-    }
-
-    function setChipUI(state, text) {
-      accountChipLabel.textContent = text;
-      openAuthBtn.classList.remove("verified", "unverified");
-      if (state === "verified") openAuthBtn.classList.add("verified");
-      if (state === "unverified") openAuthBtn.classList.add("unverified");
-      galleryDropzoneEl?.classList.toggle("locked", state !== "verified");
-    }
-
-    async function loadSourceEmailConfig() {
-      try {
-        const snap = await getDoc(doc(db, "config", "generator_source"));
-        if (snap.exists()) {
-          const em = String((snap.data() || {}).authorizedEmail || "").trim().toLowerCase();
-          if (em) window.wadiaaDirSetAuthorizedSourceConfig(em);
-        }
-      } catch (_) {}
-    }
-
-    async function verifyTeacherRecord(user) {
-      if (!user) return { ok: false, message: "يرجى تسجيل الدخول بحساب المعلم أولاً." };
-      await user.reload();
-      if (!user.emailVerified) {
-        return { ok: false, message: "يجب تأكيد البريد الإلكتروني لحساب المعلم أولاً." };
-      }
-
-      const [dirSnap, schoolDirSnap] = await Promise.all([
-        getDoc(doc(db, "director_users", user.uid)),
-        getDoc(doc(db, "school_directors", user.uid))
-      ]);
-      if (dirSnap.exists() || schoolDirSnap.exists()) {
-        await signOut(auth);
-        return { ok: false, message: "هذا التطبيق مخصص لحساب المعلم فقط وليس حساب الإدارة." };
-      }
-
-      const userSnap = await getDoc(doc(db, "users", user.uid));
-      if (!userSnap.exists()) {
-        await signOut(auth);
-        return { ok: false, message: "لم يتم العثور على وثيقة المعلم في users." };
-      }
-
-      const data = userSnap.data() || {};
-      const schoolNum = String(data.schoolNum || "").replace(/[^0-9]/g, "").trim();
-      if (data.appRole !== "teacher" || !schoolNum) {
-        await signOut(auth);
-        return { ok: false, message: "الحساب غير مفعّل كمعلم أو يفتقر إلى رقم مدرسة." };
-      }
-
-      await loadSourceEmailConfig();
-      return { ok: true, schoolNum, uid: user.uid };
-    }
-
-    window.wadiaaEnsureTeacherReadyForScan = async () => {
-      if (!currentUser) return { ok: false, message: "يرجى تسجيل الدخول بحساب المعلم أولاً." };
-      try {
-        const check = await verifyTeacherRecord(currentUser);
-        if (!check.ok) {
-          window.wadiaaSyncTeacherProfile(null);
-          setChipUI("none", "حساب المعلم");
-          return check;
-        }
-        window.wadiaaSyncTeacherProfile({ isVerified: true, schoolNum: check.schoolNum, uid: check.uid });
-        setChipUI("verified", `معلم #${check.schoolNum}`);
-        return check;
-      } catch (err) {
-        return { ok: false, message: "تعذر التحقق من صلاحيات المعلم: " + (err?.code || err?.message || "unknown") };
-      }
-    };
-
-    window.wadiaaLogAttendanceToFirestore = async (entry) => {
-      if (!currentUser || !window.__wadiaaTeacherReady) return false;
-      try {
-        await addDoc(collection(db, "attendance_logs"), {
-          schoolNum: String(entry.schoolNum || ""),
-          teacherUid: currentUser.uid,
-          studentId: String(entry.studentId || ""),
-          studentName: String(entry.studentName || ""),
-          parentEmail: String(entry.parentEmail || ""),
-          action: entry.action === "exit" ? "exit" : "entry",
-          time: String(entry.time || ""),
-          date: String(entry.date || ""),
-          emailSent: Boolean(entry.emailSent),
-          createdAt: serverTimestamp()
-        });
-        return true;
-      } catch (_) {
-        return false;
-      }
-    };
-
-    function stopVerifyWatcher() {
-      if (verifyPollTimer) { clearInterval(verifyPollTimer); verifyPollTimer = null; }
-    }
-
-    function startVerifyWatcher(user) {
-      stopVerifyWatcher();
-      verifyPollTimer = setInterval(async () => {
-        if (!currentUser) { stopVerifyWatcher(); return; }
-        await currentUser.reload();
-        if (currentUser.emailVerified) {
-          stopVerifyWatcher();
-          const res = await window.wadiaaEnsureTeacherReadyForScan();
-          if (res.ok) {
-            verifyAlertBox.style.display = "none";
-            showAuthMsg("تم تأكيد حساب المعلم وتفعيل المسح.", false);
-            window.wadiaaDirShowVerifiedOnce(user.uid);
-            window.wadiaaDirSetAuthModalOpen(false);
-          }
-        }
-      }, 3000);
-    }
-
-    onAuthStateChanged(auth, async (user) => {
-      stopVerifyWatcher();
-      currentUser = user || null;
-
-      if (!user) {
-        window.wadiaaSyncTeacherProfile(null);
-        setChipUI("none", "حساب المعلم");
-        sessionBox.classList.add("hidden-view");
-        window.wadiaaDirSetAuthFormsVisible(true);
-        return;
-      }
-
-      userEmailSpan.textContent = user.email || "—";
-      sessionBox.classList.remove("hidden-view");
-      window.wadiaaDirSetAuthFormsVisible(false);
-
-      if (!user.emailVerified) {
-        window.wadiaaSyncTeacherProfile(null);
-        setChipUI("unverified", "بانتظار التأكيد");
-        verifyAlertBox.style.display = "block";
-        startVerifyWatcher(user);
-        return;
-      }
-
-      verifyAlertBox.style.display = "none";
-      const res = await window.wadiaaEnsureTeacherReadyForScan();
-      if (!res.ok) {
-        showAuthMsg(res.message, true);
-      } else {
-        showAuthMsg("تم التحقق من حساب المعلم بنجاح.", false);
-        window.wadiaaDirShowVerifiedOnce(user.uid);
-      }
-    });
-
-    loginForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = String(document.getElementById("login-email")?.value || "").trim().toLowerCase();
-      const password = String(document.getElementById("login-password")?.value || "");
-      if (!email || !password) return showAuthMsg("أدخل البريد الإلكتروني وكلمة المرور.", true);
-      loginSubmitBtn.disabled = true;
-      try {
-        await signInWithEmailAndPassword(auth, email, password);
-      } catch (err) {
-        showAuthMsg("تعذر تسجيل الدخول: " + (err?.code || err?.message || "unknown"), true);
-      } finally {
-        loginSubmitBtn.disabled = false;
-      }
-    });
-
-    forgotBtn?.addEventListener("click", async () => {
-      const email = String(document.getElementById("login-email")?.value || "").trim().toLowerCase();
-      if (!email) return showAuthMsg("اكتب بريد المعلم أولاً ثم اضغط نسيت كلمة المرور.", true);
-      try {
-        await sendPasswordResetEmail(auth, email);
-        showAuthMsg("تم إرسال رابط إعادة تعيين كلمة المرور.", false);
-      } catch (err) {
-        showAuthMsg("تعذر إرسال الرابط: " + (err?.code || err?.message || "unknown"), true);
-      }
-    });
-
-    logoutBtn?.addEventListener("click", async () => {
-      stopVerifyWatcher();
-      await signOut(auth);
-      showAuthMsg("تم تسجيل الخروج.", false);
-    });
-
-    btnResendVerify?.addEventListener("click", async () => {
-      if (!currentUser) return;
-      try {
-        await sendEmailVerification(currentUser);
-        showAuthMsg("تمت إعادة إرسال رابط التأكيد.", false);
-      } catch (err) {
-        showAuthMsg("تعذر إعادة الإرسال: " + (err?.code || err?.message || "unknown"), true);
-      }
-    });
-
-    btnCheckVerify?.addEventListener("click", async () => {
-      const res = await window.wadiaaEnsureTeacherReadyForScan();
-      showAuthMsg(res.ok ? "تم تأكيد حساب المعلم." : res.message, !res.ok);
-    });
-  </script>
-</body>
-</html>
+  <!-- واجهة النتيجة: الأشخاص المخولين فقط -->
+  <section id="result-page" class="result-page">
+    <header class="topbar">
+      <strong>الأشخاص المخولون</strong>
+      <button id="btn-back" class="btn" type="button">رجوع للماسح</button>
+    </header>
+    <div class="scroll">
+      <div class="container">
+        <div class="auth-section-card">
+          <h2 class="section-title">الأشخاص المخولون</h2>
+          <div id="authorized-grid" class="auth-cards-
