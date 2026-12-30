@@ -708,8 +708,8 @@
           document.getElementById("l-pass").value
         );
         authModal.classList.remove("open");
-      } catch (_) {
-        showAuthMsg("خطأ في البريد الإلكتروني أو كلمة المرور.", true);
+      } catch (err) {
+        showAuthMsg(`خطأ في الدخول (${err?.code || "auth"}): تحقق من البريد وكلمة المرور.`, true);
       }
     });
 
@@ -725,15 +725,27 @@
       if (!firstName || !lastName || !schoolNum) return showAuthMsg("أكمل جميع الحقول المطلوبة.", true);
       if (pass !== confirmPass) return showAuthMsg("كلمتا المرور غير متطابقتين.", true);
 
+      let cred = null;
       try {
-        const existingSnap = await getDocs(
-          query(collection(db, "school_guards"), where("schoolNum", "==", schoolNum))
-        );
-        if (existingSnap.size >= MAX_GUARDS_PER_SCHOOL) {
+        cred = await createUserWithEmailAndPassword(auth, email, pass);
+
+        let countOk = true;
+        try {
+          const existingSnap = await getDocs(
+            query(collection(db, "school_guards"), where("schoolNum", "==", schoolNum))
+          );
+          const others = existingSnap.docs.filter((d) => d.id !== cred.user.uid).length;
+          if (others >= MAX_GUARDS_PER_SCHOOL) {
+            countOk = false;
+          }
+        } catch (_) {}
+
+        if (!countOk) {
+          await deleteDoc(doc(db, "school_guards", cred.user.uid)).catch(() => {});
+          await deleteUser(cred.user).catch(() => {});
           return showAuthMsg("بلغت هذه المدرسة الحد الأقصى (4 حراس فقط).", true);
         }
 
-        const cred = await createUserWithEmailAndPassword(auth, email, pass);
         await sendEmailVerification(cred.user).catch(() => {});
 
         const payload = {
@@ -753,7 +765,17 @@
         await setDoc(doc(db, "school_guards", cred.user.uid), payload, { merge: true });
         showAuthMsg("تم إنشاء الحساب! أكّد بريد Gmail ثم انتظر تفعيل المدرسة.");
       } catch (err) {
-        showAuthMsg(err?.code === "auth/email-already-in-use" ? "البريد الإلكتروني مستخدم مسبقاً." : "تعذر إنشاء الحساب.", true);
+        if (cred?.user) {
+          await deleteUser(cred.user).catch(() => {});
+        }
+        const code = err?.code || "";
+        if (code === "auth/email-already-in-use") {
+          return showAuthMsg("البريد الإلكتروني مستخدم مسبقاً.", true);
+        }
+        if (code === "permission-denied") {
+          return showAuthMsg("رفضت قواعد Firestore حفظ ملف الحارس (permission-denied).", true);
+        }
+        showAuthMsg(`تعذر إنشاء الحساب (${code || "error"}).`, true);
       }
     });
 
@@ -780,7 +802,7 @@
           document.getElementById("reauth-box").classList.remove("hidden");
           showAuthMsg("لأسباب أمنية، أدخل كلمة المرور ثم اضغط تأكيد الحذف النهائي.", true);
         } else {
-          showAuthMsg("تعذر حذف الحساب نهائياً.", true);
+          showAuthMsg(`تعذر حذف الحساب نهائياً (${err?.code || "error"}).`, true);
         }
       }
     });
@@ -803,19 +825,31 @@
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
       document.getElementById("reauth-box").classList.add("hidden");
       if (!user) {
+        stopCam();
         guard = { email: "", firstName: "", lastName: "", schoolNum: "", active: false };
         return syncGuardUI();
       }
       guard.email = user.email || "";
       unsubGuard = onSnapshot(doc(db, "school_guards", user.uid), (snap) => {
-        const d = snap.exists() ? snap.data() : {};
+        if (!snap.exists()) {
+          stopCam();
+          guard = { email: user.email || "", firstName: "", lastName: "", schoolNum: "", active: false };
+          syncGuardUI();
+          return showFeedback("تم حذف حساب الحارس من الإدارة.", "err");
+        }
+        const d = snap.data() || {};
+        const nextActive = isGuardRecordActive(d);
         guard = {
           email: user.email || d.email || "",
           firstName: d.firstName || "",
           lastName: d.lastName || "",
           schoolNum: cleanDigits(d.schoolNum),
-          active: isGuardRecordActive(d)
+          active: nextActive
         };
+        if (!nextActive && scanning) {
+          stopCam();
+          showFeedback("تم إيقاف حساب الحارس من إدارة المدرسة.", "err");
+        }
         syncGuardUI();
       });
     });
