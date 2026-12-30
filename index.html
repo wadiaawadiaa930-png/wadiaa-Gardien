@@ -238,18 +238,19 @@
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
-      apiKey: "AIzaSyCIUnZakFSFIBM9AG_vW2gRBOKt8nzgKCs",
-      authDomain: "wadiaa-files-bbc17.firebaseapp.com",
-      projectId: "wadiaa-files-bbc17",
-      storageBucket: "wadiaa-files-bbc17.firebasestorage.app",
-      messagingSenderId: "15359736142",
-      appId: "1:15359736142:web:f154bc0cf90391819d861f",
-      measurementId: "G-JP83NJ1CK3"
+      apiKey: "AIzaSyC7no9G8E9uhrmeRTc7_iI5MlV6dq16gBI",
+      authDomain: "wadiaa-e1cfb.firebaseapp.com",
+      projectId: "wadiaa-e1cfb",
+      storageBucket: "wadiaa-e1cfb.firebasestorage.app",
+      messagingSenderId: "720622985678",
+      appId: "1:720622985678:web:d0e43c77a951068d9a4b9f",
+      measurementId: "G-8KH30YTMGS"
     };
 
     const app = getApps().find((a) => a.name === "wadiaa-guard-app")
       || initializeApp(firebaseConfig, "wadiaa-guard-app");
     const auth = getAuth(app);
+    auth.languageCode = "ar";
     const db = getFirestore(app);
     setPersistence(auth, browserLocalPersistence).catch(() => {});
 
@@ -264,7 +265,7 @@
 
     let currentUser = null;
     let unsubGuard = null;
-    let guard = { email: "", firstName: "", lastName: "", schoolNum: "" };
+    let guard = { email: "", firstName: "", lastName: "", schoolNum: "", active: true };
     let activeStream = null;
     let scanTimer = null;
     let scanning = false;
@@ -299,6 +300,12 @@
       }, 260);
     }
 
+    function isGuardRecordActive(d = {}) {
+      if (d.enabled === false || d.subscriptionSuspended === true) return false;
+      if (d.accountStatus === "suspended" || d.accountStatus === "disabled") return false;
+      return true;
+    }
+
     function syncScannerBtn() {
       const btn = document.getElementById("btn-scanner");
       btn.textContent = scanning ? "إغلاق الماسح" : "تفعيل";
@@ -312,10 +319,12 @@
       document.getElementById("p-school").textContent = guard.schoolNum || "—";
 
       const chip = document.getElementById("btn-open-auth");
-      const ok = Boolean(currentUser && currentUser.emailVerified);
+      const ok = Boolean(currentUser && currentUser.emailVerified && guard.active);
       chip.classList.toggle("ok", ok);
-      document.getElementById("auth-chip-text").textContent = currentUser ? (ok ? "مفعل" : "تفعيل Gmail") : "الحساب";
-      document.getElementById("btn-resend-verify").classList.toggle("hidden", !currentUser || ok);
+      document.getElementById("auth-chip-text").textContent = currentUser
+        ? (!currentUser.emailVerified ? "تفعيل Gmail" : (guard.active ? "مفعل" : "موقوف"))
+        : "الحساب";
+      document.getElementById("btn-resend-verify").classList.toggle("hidden", !currentUser || currentUser.emailVerified);
     }
 
     function stopCam() {
@@ -519,6 +528,9 @@
         authModal.classList.add("open");
         return showFeedback("يرجى تفعيل حسابك عبر رابط Gmail أولاً.", "err");
       }
+      if (!guard.active) {
+        return showFeedback("حساب الحارس موقوف من إدارة المدرسة.", "err");
+      }
       if (!guard.schoolNum) {
         return showFeedback("رقم المدرسة غير مضبوط في حسابك.", "err");
       }
@@ -584,7 +596,6 @@
       stopCam();
       if (unsubGuard) { unsubGuard(); unsubGuard = null; }
 
-      // حذف سجل الحارس أولاً لتحرير رقم المدرسة فوراً من عداد الـ 4 حراس
       await deleteDoc(doc(db, "school_guards", uid)).catch(() => {});
       await deleteUser(user);
 
@@ -670,7 +681,11 @@
           firstName,
           lastName,
           schoolNum,
+          role: "guard",
           appRole: "guard",
+          enabled: true,
+          subscriptionSuspended: false,
+          accountStatus: "active",
           emailVerified: false,
           createdAt: Date.now()
         };
@@ -727,7 +742,7 @@
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
       document.getElementById("reauth-box").classList.add("hidden");
       if (!user) {
-        guard = { email: "", firstName: "", lastName: "", schoolNum: "" };
+        guard = { email: "", firstName: "", lastName: "", schoolNum: "", active: true };
         return syncGuardUI();
       }
       guard.email = user.email || "";
@@ -737,7 +752,8 @@
           email: user.email || d.email || "",
           firstName: d.firstName || "",
           lastName: d.lastName || "",
-          schoolNum: cleanDigits(d.schoolNum)
+          schoolNum: cleanDigits(d.schoolNum),
+          active: isGuardRecordActive(d)
         };
         syncGuardUI();
       });
