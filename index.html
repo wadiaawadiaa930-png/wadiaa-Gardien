@@ -94,17 +94,18 @@
     .auth-person-tile {
       flex: 1 1 calc(50% - 5px); min-width: 140px;
       background: #ffffff; border: 1.5px solid #5eead4; border-radius: 14px;
-      padding: 16px 10px; min-height: 120px; text-align: center; text-decoration: none; color: var(--navy);
+      padding: 16px 10px; min-height: 128px; text-align: center; text-decoration: none; color: var(--navy);
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer; font-family: inherit; transition: transform 0.12s ease, box-shadow 0.12s ease;
     }
-    .auth-person-tile.disabled { opacity: 0.6; pointer-events: none; background: #f8fafc; border-color: var(--border); }
+    .auth-person-tile:active { transform: scale(0.98); }
+    .auth-person-tile.sent { border-color: var(--green); background: #f0fdf4; }
     .auth-rel-pill { background: #ccfbf1; color: #0f766e; font-size: 11.5px; font-weight: 800; padding: 2px 10px; border-radius: 999px; }
     .auth-person-name { font-size: 14.5px; font-weight: 800; color: var(--navy); line-height: 1.3; word-break: break-word; }
     .auth-person-id { font-size: 12px; font-weight: 800; color: #475569; direction: ltr; letter-spacing: 1px; font-family: 'Inter', monospace; }
-    .auth-person-phone {
-      margin-top: 4px; font-size: 12px; font-weight: 800; color: #15803d;
-      background: #dcfce7; border: 1px solid #86efac; padding: 4px 10px; border-radius: 999px;
-      direction: ltr; font-family: 'Inter', sans-serif;
+    .auth-person-action {
+      margin-top: 4px; font-size: 11.5px; font-weight: 800; color: #0f766e;
+      background: #e6fffa; border: 1px solid #99f6e4; padding: 4px 10px; border-radius: 999px;
     }
 
     /* نافذة الحساب */
@@ -166,6 +167,7 @@
         <div class="auth-section-card">
           <h2 class="section-title">الأشخاص المخولون</h2>
           <div id="authorized-grid" class="auth-cards-grid"></div>
+          <div id="notify-feedback" class="feedback"></div>
         </div>
       </div>
     </div>
@@ -233,8 +235,8 @@
       deleteUser, EmailAuthProvider, reauthenticateWithCredential
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot,
-      collection, query, where, getDocs, limit
+      getFirestore, doc, getDoc, setDoc, addDoc, deleteDoc, onSnapshot,
+      collection, query, where, getDocs, limit, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -265,7 +267,8 @@
 
     let currentUser = null;
     let unsubGuard = null;
-    let guard = { email: "", firstName: "", lastName: "", schoolNum: "", active: true };
+    let guard = { email: "", firstName: "", lastName: "", schoolNum: "", active: false };
+    let activeStudentMeta = { uid: "", schoolNum: "", fullName: "", parentEmail: "" };
     let activeStream = null;
     let scanTimer = null;
     let scanning = false;
@@ -274,6 +277,7 @@
     const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
 
     const feedbackEl = document.getElementById("feedback");
+    const notifyFeedbackEl = document.getElementById("notify-feedback");
     const authModal = document.getElementById("auth-modal");
     const greenFlash = document.getElementById("green-flash");
 
@@ -285,6 +289,10 @@
     function showFeedback(msg, kind = "info") {
       feedbackEl.textContent = msg;
       feedbackEl.className = `feedback ${kind}`;
+    }
+    function showNotifyFeedback(msg, kind = "info") {
+      notifyFeedbackEl.textContent = msg;
+      notifyFeedbackEl.className = `feedback ${kind}`;
     }
     function showAuthMsg(msg, isErr = false) {
       const el = document.getElementById("auth-msg");
@@ -301,8 +309,8 @@
     }
 
     function isGuardRecordActive(d = {}) {
-      if (d.enabled === false || d.subscriptionSuspended === true) return false;
-      if (d.accountStatus === "suspended" || d.accountStatus === "disabled") return false;
+      if (d.enabled !== true || d.subscriptionSuspended === true) return false;
+      if (d.accountStatus === "suspended" || d.accountStatus === "disabled" || d.accountStatus === "pending") return false;
       return true;
     }
 
@@ -322,7 +330,7 @@
       const ok = Boolean(currentUser && currentUser.emailVerified && guard.active);
       chip.classList.toggle("ok", ok);
       document.getElementById("auth-chip-text").textContent = currentUser
-        ? (!currentUser.emailVerified ? "تفعيل Gmail" : (guard.active ? "مفعل" : "موقوف"))
+        ? (!currentUser.emailVerified ? "تفعيل Gmail" : (guard.active ? "مفعل" : "بانتظار التفعيل"))
         : "الحساب";
       document.getElementById("btn-resend-verify").classList.toggle("hidden", !currentUser || currentUser.emailVerified);
     }
@@ -427,7 +435,7 @@
         if (docId) {
           try {
             const snap = await getDoc(doc(db, colName, docId));
-            if (snap.exists()) return snap.data();
+            if (snap.exists()) return { id: snap.id, data: snap.data() };
           } catch (_) {}
         }
         if (schoolNum && studentNum) {
@@ -439,14 +447,68 @@
               limit(1)
             );
             const s = await getDocs(q);
-            if (!s.empty) return s.docs[0].data();
+            if (!s.empty) return { id: s.docs[0].id, data: s.docs[0].data() };
           } catch (_) {}
         }
       }
-      return payload;
+      return { id: docId, data: payload };
     }
 
-    function renderAuthorizedOnly(docData = {}) {
+    async function triggerParentDepartureNotification(person, relation, nid, tileEl) {
+      if (!currentUser) return;
+      const fullName = person.fullName || person.name || "—";
+      const studentName = activeStudentMeta.fullName || "التلميذ";
+      const parentEmail = String(activeStudentMeta.parentEmail || "").trim();
+      const schoolNum = cleanDigits(activeStudentMeta.schoolNum || guard.schoolNum);
+
+      const subject = `تأكيد انصراف التلميذ: ${studentName}`;
+      const body = [
+        `السلام عليكم ورحمة الله وبركاته،`,
+        `نُعلمكم بأن التلميذ (${studentName}) قد غادر المدرسة برفقة الشخص المخول التالي:`,
+        `- الاسم واللقب: ${fullName}`,
+        `- الصفة: ${relation}`,
+        `- آخر 4 أرقام من بطاقة الهوية: ${nid}`,
+        `— تطبيق وديعة (حارس)`
+      ].join("\n");
+
+      try {
+        await addDoc(collection(db, "notification_requests"), {
+          schoolNum,
+          studentUid: activeStudentMeta.uid || "",
+          studentName,
+          parentEmail,
+          guardUid: currentUser.uid,
+          guardEmail: currentUser.email || "",
+          authorizedPerson: {
+            fullName,
+            relation,
+            nationalIdLast4: nid
+          },
+          channel: "gmail",
+          status: "pending",
+          createdAt: serverTimestamp()
+        });
+      } catch (_) {}
+
+      tileEl.classList.add("sent");
+      showNotifyFeedback(`تم تسجيل انصراف التلميذ مع (${fullName}) وإعداد رسالة Gmail.`, "ok");
+
+      if (parentEmail) {
+        const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(parentEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        window.open(gmailUrl, "_blank", "noopener,noreferrer");
+      }
+    }
+
+    function renderAuthorizedOnly(docId = "", docData = {}) {
+      activeStudentMeta = {
+        uid: docData.uid || docId || "",
+        schoolNum: cleanDigits(docData.schoolNum || guard.schoolNum),
+        fullName: [docData.firstName, docData.lastName].filter(Boolean).join(" ") || docData.fullName || docData.studentName || "",
+        parentEmail: docData.parentEmail || docData.email || ""
+      };
+      notifyFeedbackEl.className = "feedback";
+      notifyFeedbackEl.textContent = "";
+
       const grid = document.getElementById("authorized-grid");
       grid.innerHTML = "";
 
@@ -457,33 +519,30 @@
       const first = list[0] || {
         relation: docData.authorized1Relation || "مخول 1",
         fullName: docData.authorized1Name || docData.guardianName || docData.fatherName || "—",
-        nationalIdLast4: docData.authorized1Id || "----",
-        phone: docData.authorized1Phone || docData.guardianPhone || docData.fatherPhone || ""
+        nationalIdLast4: docData.authorized1Id || "----"
       };
       const second = list[1] || {
         relation: docData.authorized2Relation || "مخول 2",
         fullName: docData.authorized2Name || docData.motherName || "—",
-        nationalIdLast4: docData.authorized2Id || "----",
-        phone: docData.authorized2Phone || docData.motherPhone || ""
+        nationalIdLast4: docData.authorized2Id || "----"
       };
 
       const cards = list.length >= 2 ? list.slice(0, 2) : [first, second];
       cards.forEach((person, idx) => {
-        const rawPhone = String(person.phone || "").trim();
-        const cleanPhone = rawPhone.replace(/[^+\d]/g, "");
+        const relation = person.relation || `مخول ${idx + 1}`;
+        const fullName = person.fullName || person.name || "—";
         const nid = String(person.nationalIdLast4 || person.id || "").replace(/\D/g, "").slice(-4) || "----";
 
-        const tile = document.createElement("a");
-        tile.className = `auth-person-tile${cleanPhone ? "" : " disabled"}`;
-        if (cleanPhone) tile.href = `tel:${cleanPhone}`;
-        else tile.setAttribute("aria-disabled", "true");
-
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "auth-person-tile";
         tile.innerHTML = `
-          <span class="auth-rel-pill">${person.relation || `مخول ${idx + 1}`}</span>
-          <strong class="auth-person-name">${person.fullName || person.name || "—"}</strong>
+          <span class="auth-rel-pill">${relation}</span>
+          <strong class="auth-person-name">${fullName}</strong>
           <span class="auth-person-id">ID: ${nid}</span>
-          ${rawPhone ? `<span class="auth-person-phone">${rawPhone}</span>` : ""}
+          <span class="auth-person-action">إرسال إشعار Gmail</span>
         `;
+        tile.addEventListener("click", () => triggerParentDepartureNotification(person, relation, nid, tile));
         grid.appendChild(tile);
       });
 
@@ -505,7 +564,8 @@
         return false;
       }
 
-      const docData = await lookupAuthorizedDoc(payload);
+      const found = await lookupAuthorizedDoc(payload);
+      const docData = found.data || {};
       const docSchool = cleanDigits(docData.schoolNum || cardSchool);
       if (docSchool && guardSchool && docSchool !== guardSchool) {
         showFeedback("هذه البطاقة تابعة لمدرسة أخرى.", "err");
@@ -513,7 +573,7 @@
       }
 
       flashGreen();
-      renderAuthorizedOnly(docData);
+      renderAuthorizedOnly(found.id, docData);
       return true;
     }
 
@@ -529,7 +589,7 @@
         return showFeedback("يرجى تفعيل حسابك عبر رابط Gmail أولاً.", "err");
       }
       if (!guard.active) {
-        return showFeedback("حساب الحارس موقوف من إدارة المدرسة.", "err");
+        return showFeedback("حساب الحارس بانتظار التفعيل من إدارة المدرسة.", "err");
       }
       if (!guard.schoolNum) {
         return showFeedback("رقم المدرسة غير مضبوط في حسابك.", "err");
@@ -612,6 +672,7 @@
 
     document.getElementById("btn-exit-file").addEventListener("click", () => {
       document.getElementById("authorized-grid").innerHTML = "";
+      activeStudentMeta = { uid: "", schoolNum: "", fullName: "", parentEmail: "" };
       document.getElementById("result-page").classList.remove("active");
       document.getElementById("main-screen").classList.remove("hidden");
       busy = false;
@@ -681,16 +742,16 @@
           firstName,
           lastName,
           schoolNum,
-          role: "guard",
-          appRole: "guard",
-          enabled: true,
+          role: "gardien",
+          appRole: "gardien",
+          enabled: false,
           subscriptionSuspended: false,
-          accountStatus: "active",
+          accountStatus: "pending",
           emailVerified: false,
           createdAt: Date.now()
         };
         await setDoc(doc(db, "school_guards", cred.user.uid), payload, { merge: true });
-        showAuthMsg("تم إنشاء الحساب! افتح بريد Gmail لتفعيله ثم اضغط تفعيل.");
+        showAuthMsg("تم إنشاء الحساب! أكّد بريد Gmail ثم انتظر تفعيل المدرسة.");
       } catch (err) {
         showAuthMsg(err?.code === "auth/email-already-in-use" ? "البريد الإلكتروني مستخدم مسبقاً." : "تعذر إنشاء الحساب.", true);
       }
@@ -742,7 +803,7 @@
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
       document.getElementById("reauth-box").classList.add("hidden");
       if (!user) {
-        guard = { email: "", firstName: "", lastName: "", schoolNum: "", active: true };
+        guard = { email: "", firstName: "", lastName: "", schoolNum: "", active: false };
         return syncGuardUI();
       }
       guard.email = user.email || "";
