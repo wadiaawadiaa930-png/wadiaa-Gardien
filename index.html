@@ -326,6 +326,7 @@
     let busy = false;
     const keyCache = new Map();
     let schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [] };
+    let schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
     const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
 
     const feedbackEl = document.getElementById("feedback");
@@ -340,6 +341,10 @@
       if (typeof val === "number" && Number.isInteger(val) && val > 0) return val;
       const n = parseInt(cleanDigits(val), 10);
       return Number.isInteger(n) && n > 0 ? n : null;
+    }
+    function normalizePin(val) {
+      const n = parseInt(cleanDigits(val), 10);
+      return Number.isFinite(n) && n >= 1 ? String(n) : "";
     }
     function normalizeStudentNo(val) {
       const n = parseInt(cleanDigits(val), 10);
@@ -520,7 +525,10 @@
     }
 
     async function tryDecryptPacked(packed, materials) {
+      const seen = new Set();
       for (const material of materials) {
+        if (seen.has(material)) continue;
+        seen.add(material);
         try {
           const key = await deriveKeyFromMaterial(material, CRYPTO_CFG.iterations);
           const plainBuf = await crypto.subtle.decrypt(
@@ -551,6 +559,35 @@
       }
       schoolStudentsCache = { schoolNum: guardSchool, loadedAt: now, items };
       return items;
+    }
+
+    async function getSchoolPinsForMatch(guardSchool) {
+      const now = Date.now();
+      if (schoolPinsCache.schoolNum === guardSchool && now - schoolPinsCache.loadedAt < 30000) {
+        return schoolPinsCache.pins;
+      }
+      const pins = new Set();
+      const schoolNumInt = parseSchoolNum(guardSchool);
+      const schoolVals = Array.from(new Set([guardSchool, schoolNumInt].filter((v) => v !== null && v !== "")));
+      for (const sVal of schoolVals) {
+        try {
+          const snap = await getDocs(query(collection(db, "pins"), where("schoolNum", "==", sVal), limit(100)));
+          snap.forEach((d) => {
+            const p = normalizePin(d.data()?.pin);
+            if (p) pins.add(p);
+          });
+        } catch (_) {}
+        try {
+          const tSnap = await getDocs(query(collection(db, "school_teachers"), where("schoolNum", "==", sVal), limit(100)));
+          tSnap.forEach((d) => {
+            const p = normalizePin(d.data()?.pin);
+            if (p) pins.add(p);
+          });
+        } catch (_) {}
+      }
+      const arr = Array.from(pins);
+      schoolPinsCache = { schoolNum: guardSchool, loadedAt: now, pins: arr };
+      return arr;
     }
 
     async function resolveSchoolName(schoolNum, docData = {}) {
@@ -622,18 +659,49 @@
       const direct = await tryDecryptPacked(packed, schoolMaterials);
       if (direct) return direct;
 
-      const students = await getSchoolStudentsForMatch(guardSchool);
+      const [students, schoolPins] = await Promise.all([
+        getSchoolStudentsForMatch(guardSchool),
+        getSchoolPinsForMatch(guardSchool)
+      ]);
+
+      const guardEmail = normalizeEmail(guard.email || currentUser?.email || "");
       const compositeMaterials = [];
+
       for (const entry of students) {
         const d = entry.data || {};
-        const email = normalizeEmail(d.guardianEmail || d.parentEmail || d.email || "");
-        const pin1 = normalizeStudentNo(d.teacherPin || d.pin || d.teacher_pin || "");
-        const stNum = normalizeStudentNo(d.studentNumberFormatted || d.studentNumber || d.studentNum || "");
-        const pin2 = normalizeStudentNo(d.teacherPin2 || d.pin2 || d.secondPin || "");
-        compositeMaterials.push(
-          [CRYPTO_CFG.passphrase, email, guardSchool, pin1, stNum, pin2].join("|")
-        );
+        const emails = Array.from(new Set([
+          normalizeEmail(d.guardianEmail || d.parentEmail || d.email || ""),
+          guardEmail,
+          ""
+        ]));
+        const stNums = Array.from(new Set([
+          normalizeStudentNo(d.studentNumberFormatted || d.studentNumber || d.studentNum || ""),
+          ""
+        ]));
+        const pin1s = Array.from(new Set([
+          normalizePin(d.teacherPin || d.pin || d.teacher_pin || ""),
+          ...schoolPins,
+          ""
+        ]));
+        const pin2s = Array.from(new Set([
+          normalizePin(d.teacherPin2 || d.pin2 || d.secondPin || ""),
+          ...pin1s,
+          ""
+        ]));
+
+        for (const email of emails) {
+          for (const stNum of stNums) {
+            for (const p1 of pin1s) {
+              for (const p2 of pin2s) {
+                compositeMaterials.push(
+                  [CRYPTO_CFG.passphrase, email, guardSchool, p1, stNum, p2].join("|")
+                );
+              }
+            }
+          }
+        }
       }
+
       return tryDecryptPacked(packed, compositeMaterials);
     }
 
@@ -1117,6 +1185,8 @@
       if (unsubGuard) { unsubGuard(); unsubGuard = null; }
       currentUser = user || null;
       autoStartedOnce = false;
+      schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [] };
+      schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
       document.getElementById("auth-session").classList.toggle("hidden", !user);
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
       document.getElementById("reauth-box").classList.add("hidden");
@@ -1135,11 +1205,16 @@
         }
         const d = snap.data() || {};
         const nextActive = isGuardRecordActive(d);
+        const nextSchool = cleanDigits(d.schoolNum);
+        if (nextSchool !== guard.schoolNum) {
+          schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [] };
+          schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
+        }
         guard = {
           email: user.email || d.email || "",
           firstName: d.firstName || "",
           lastName: d.lastName || "",
-          schoolNum: cleanDigits(d.schoolNum),
+          schoolNum: nextSchool,
           active: nextActive
         };
         if (!nextActive && scanning) {
