@@ -342,8 +342,8 @@
     }
 
     function isGuardRecordActive(d = {}) {
-      if (d.enabled !== true || d.subscriptionSuspended === true) return false;
-      if (d.accountStatus === "suspended" || d.accountStatus === "disabled" || d.accountStatus === "pending") return false;
+      if (d.enabled === false || d.subscriptionSuspended === true) return false;
+      if (d.accountStatus === "suspended" || d.accountStatus === "disabled") return false;
       return true;
     }
 
@@ -458,7 +458,6 @@
       } catch (_) {}
     }
 
-    // اشتقاق مفتاح فك التشفير برقم المدرسة فقط (بدون أي PIN أو محاولات تخمين)
     async function deriveSchoolOnlyKey(schoolNum, scope = "school", iterations = CRYPTO_CFG.iterations) {
       const s = cleanDigits(schoolNum);
       const cacheKey = `${s}|${scope}|${iterations}`;
@@ -498,16 +497,33 @@
 
     async function decodeForGuardSchool(raw) {
       const t = String(raw || "").trim();
-      if (!t) return null;
+      if (!t) return { ok: false, reason: "empty" };
       const guardSchool = cleanDigits(guard.schoolNum);
-      if (!guardSchool) return null;
+      if (!guardSchool) return { ok: false, reason: "no_school" };
 
       if (t.startsWith("{")) {
-        try { return JSON.parse(t); } catch (_) { return null; }
+        try { return { ok: true, payload: JSON.parse(t) }; } catch (_) { return { ok: false, reason: "bad_json" }; }
       }
-      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) return null;
+
+      if (/^https?:\/\//i.test(t)) {
+        try {
+          const url = new URL(t);
+          const qPayload = {
+            s: url.searchParams.get("s") || url.searchParams.get("schoolNum") || "",
+            i: url.searchParams.get("i") || url.searchParams.get("docId") || url.searchParams.get("uid") || "",
+            n: url.searchParams.get("n") || url.searchParams.get("studentNum") || ""
+          };
+          if (qPayload.s || qPayload.i || qPayload.n) return { ok: true, payload: qPayload };
+          const codeParam = url.searchParams.get("q") || url.searchParams.get("d") || "";
+          if (codeParam) return decodeForGuardSchool(codeParam);
+        } catch (_) {}
+      }
+
+      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) {
+        return { ok: false, reason: "unsupported_format" };
+      }
       const packed = digitsToPackedBytes(t);
-      if (!packed) return null;
+      if (!packed) return { ok: false, reason: "bad_cipher" };
 
       const scopes = ["school", "guard", "admin", guardSchool, ""];
       const iterationsList = [CRYPTO_CFG.iterations, 60000];
@@ -522,17 +538,17 @@
               packed.cipher
             );
             const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
-            if (parsed && typeof parsed === "object") return parsed;
+            if (parsed && typeof parsed === "object") return { ok: true, payload: parsed };
           } catch (_) {}
         }
       }
-      return null;
+      return { ok: false, reason: "decrypt_failed" };
     }
 
     async function lookupAuthorizedDoc(payload) {
       const schoolNum = parseSchoolNum(payload.s || payload.schoolNum || guard.schoolNum);
       const studentNum = normalizeStudentNo(payload.n || payload.studentNumber || payload.studentNum || "");
-      const docId = String(payload.i || payload.docId || "").trim();
+      const docId = String(payload.i || payload.docId || payload.uid || "").trim();
 
       if (docId) {
         try {
@@ -557,7 +573,7 @@
           }
         }
       }
-      return { id: docId, data: payload };
+      return null;
     }
 
     async function triggerParentDepartureNotification(person, relation, nid, tileEl) {
@@ -597,7 +613,13 @@
 
       if (parentEmail) {
         const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(parentEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-        window.open(gmailUrl, "_blank", "noopener,noreferrer");
+        const link = document.createElement("a");
+        link.href = gmailUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
       }
     }
 
@@ -654,23 +676,40 @@
     }
 
     async function processRawQR(raw) {
-      const payload = await decodeForGuardSchool(raw);
-      if (!payload) {
-        showFeedback("البطاقة لا تطابق رقم مدرستك أو تعذر فك التشفير.", "err");
+      const decoded = await decodeForGuardSchool(raw);
+      if (!decoded.ok) {
+        const msg = decoded.reason === "decrypt_failed"
+          ? "تعذر فك تشفير البطاقة برقم مدرستك (تحقق من تطابق مفتاح التشفير في المولّد)."
+          : "صيغة البطاقة غير مدعومة أو لا تطابق رقم مدرستك.";
+        showFeedback(msg, "err");
         return false;
       }
+
+      const payload = decoded.payload || {};
       const cardSchool = cleanDigits(payload.s || payload.schoolNum || "");
       const guardSchool = cleanDigits(guard.schoolNum);
-      if (!cardSchool || cardSchool !== guardSchool) {
+      if (cardSchool && guardSchool && cardSchool !== guardSchool) {
         showFeedback("هذه البطاقة لا تطابق رقم مدرستك.", "err");
         return false;
       }
 
-      const found = await lookupAuthorizedDoc(payload);
+      let found = null;
+      try {
+        found = await lookupAuthorizedDoc(payload);
+      } catch (err) {
+        showFeedback(`تعذر جلب بيانات التلميذ (${err?.code || "permission-denied"}).`, "err");
+        return false;
+      }
+
+      if (!found) {
+        showFeedback("لم يتم العثور على ملف التلميذ في قاعدة البيانات.", "err");
+        return false;
+      }
+
       const docData = found.data || {};
       const docSchool = cleanDigits(docData.schoolNum || cardSchool);
-      if (!docSchool || docSchool !== guardSchool) {
-        showFeedback("هذه البطاقة تابعة لمدرسة أخرى.", "err");
+      if (docSchool && guardSchool && docSchool !== guardSchool) {
+        showFeedback("ملف التلميذ تابع لمدرسة أخرى.", "err");
         return false;
       }
 
@@ -687,7 +726,8 @@
       work.height = Math.max(160, Math.round(sh * scale));
       wCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, work.width, work.height);
       const img = wCtx.getImageData(0, 0, work.width, work.height);
-      const code = jsQR(img.data, work.width, work.height, { inversionAttempts: "dontInvert" });
+      const code = jsQR(img.data, work.width, work.height, { inversionAttempts: "dontInvert" })
+        || jsQR(img.data, work.width, work.height, { inversionAttempts: "attemptBoth" });
       if (!code?.data) return null;
       const rect = rectFromJsQrLocation(code.location);
       const mappedRect = rect
