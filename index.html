@@ -226,7 +226,7 @@
   <div id="auth-modal" class="modal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 style="margin:0;font-size:16px;color:var(--navy);">حساب حارس</h2>
+        <h2 style="margin:0;font-size:16px;color:var(--navy);">حارس</h2>
         <button id="btn-close-auth" class="btn" type="button">إغلاق</button>
       </div>
 
@@ -551,11 +551,18 @@
       const items = [];
       const schoolNumInt = parseSchoolNum(guardSchool);
       const schoolVals = Array.from(new Set([guardSchool, schoolNumInt].filter((v) => v !== null && v !== "")));
+      let hadPermissionError = false;
+
       for (const sVal of schoolVals) {
         try {
           const snap = await getDocs(query(collection(db, "students"), where("schoolNum", "==", sVal)));
           snap.forEach((d) => items.push({ id: d.id, data: d.data() || {} }));
-        } catch (_) {}
+        } catch (err) {
+          if (err?.code === "permission-denied") hadPermissionError = true;
+        }
+      }
+      if (!items.length && hadPermissionError) {
+        throw new Error("FIRESTORE_STUDENTS_PERMISSION_DENIED");
       }
       schoolStudentsCache = { schoolNum: guardSchool, loadedAt: now, items };
       return items;
@@ -654,13 +661,11 @@
       const packed = digitsToPackedBytes(t);
       if (!packed) return null;
 
-      // 1) مفتاح المدرسة المباشر (بدون الحاجة لأي PIN)
       const scopes = ["school", "guard", "admin", guardSchool, ""];
       const schoolMaterials = scopes.map((sc) => `${CRYPTO_CFG.passphrase}|${guardSchool}|${sc}`);
       const direct = await tryDecryptPacked(packed, schoolMaterials);
       if (direct) return direct;
 
-      // 2) مطابقة مفاتيح المولّد المرتبطة برقم المدرسة نفسه عبر مرشحي التلاميذ وأرقام PIN الخاصة بالمدرسة
       const [students, schoolPins] = await Promise.all([
         getSchoolStudentsForMatch(guardSchool),
         getSchoolPinsForMatch(guardSchool)
@@ -890,9 +895,20 @@
     }
 
     async function processRawQR(raw) {
-      const payload = await decodeForGuardSchool(raw);
+      let payload = null;
+      try {
+        payload = await decodeForGuardSchool(raw);
+      } catch (err) {
+        if (String(err?.message || "").includes("FIRESTORE_STUDENTS_PERMISSION_DENIED")) {
+          showFeedback("تعذر قراءة ملفات التلاميذ من Firestore (راجع قواعد schoolNum والصلاحيات).", "err");
+          return false;
+        }
+        showFeedback("تعذر فك التشفير بسبب خطأ أثناء جلب البيانات.", "err");
+        return false;
+      }
+
       if (!payload) {
-        showFeedback("البطاقة لا تطابق رقم مدرستك أو تعذر فك التشفير.", "err");
+        showFeedback("تعذر فك التشفير: تأكد من تطابق رقم المدرسة وبيانات التلميذ في المولّد.", "err");
         return false;
       }
       const cardSchool = cleanDigits(payload.s || payload.schoolNum || "");
