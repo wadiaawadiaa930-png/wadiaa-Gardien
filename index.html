@@ -236,6 +236,7 @@
           <div class="profile-item"><span class="profile-label">اللقب</span><strong id="p-last" class="profile-val">—</strong></div>
           <div class="profile-item full"><span class="profile-label">رقم المدرسة</span><strong id="p-school" class="profile-val" dir="ltr">—</strong></div>
         </div>
+        <button id="btn-refresh-session" class="btn primary btn-full" type="button">تحديث الجلسة والصلاحيات</button>
         <button id="btn-resend-verify" class="btn teal btn-full hidden" type="button">إعادة إرسال رابط التفعيل</button>
         <button id="btn-logout" class="btn btn-full" type="button">تسجيل خروج</button>
         <button id="btn-delete-account" class="btn danger btn-full" type="button">حذف الحساب نهائياً</button>
@@ -350,6 +351,10 @@
       const n = parseInt(cleanDigits(val), 10);
       return Number.isFinite(n) && n >= 1 ? String(n) : "";
     }
+    function clearMatchCaches() {
+      schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], lastErrorCode: "" };
+      schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
+    }
     function showFeedback(msg, kind = "info") {
       feedbackEl.textContent = msg;
       feedbackEl.className = `feedback ${kind}`;
@@ -397,6 +402,17 @@
         ? (!currentUser.emailVerified ? "تفعيل Gmail" : (guard.active ? "مفعل" : "بانتظار التفعيل"))
         : "الحساب";
       document.getElementById("btn-resend-verify").classList.toggle("hidden", !currentUser || currentUser.emailVerified);
+    }
+
+    async function refreshAuthSession(forceToken = true) {
+      if (!currentUser) return false;
+      await currentUser.reload().catch(() => {});
+      if (forceToken) {
+        await currentUser.getIdToken(true).catch(() => {});
+      }
+      clearMatchCaches();
+      syncGuardUI();
+      return true;
     }
 
     function hideTracker() {
@@ -913,12 +929,13 @@
     async function processRawQR(raw) {
       const { payload, errorCode } = await decodeForGuardSchool(raw);
       if (!payload) {
+        const diag = `uid=${currentUser?.uid || "none"} | verified=${Boolean(currentUser?.emailVerified)} | school=${guard.schoolNum || "none"}`;
         if (errorCode === "permission-denied") {
-          showFeedback("تعذر قراءة ملفات التلاميذ من Firestore (permission-denied — راجع قواعد schoolNum وتفعيل البريد).", "err");
+          showFeedback(`تعذر قراءة ملفات التلاميذ من Firestore (permission-denied) — ${diag}`, "err");
         } else if (errorCode) {
-          showFeedback(`تعذر قراءة ملفات التلاميذ من Firestore (${errorCode}).`, "err");
+          showFeedback(`تعذر قراءة ملفات التلاميذ من Firestore (${errorCode}) — ${diag}`, "err");
         } else {
-          showFeedback("تعذر فك التشفير: تأكد من تطابق رقم المدرسة وبيانات التلميذ في المولّد.", "err");
+          showFeedback(`تعذر فك التشفير: تأكد من تطابق رقم المدرسة وبيانات التلميذ في المولّد — ${diag}`, "err");
         }
         return false;
       }
@@ -966,12 +983,12 @@
         if (!silentFail) { authModal.classList.add("open"); showFeedback("سجّل الدخول بحساب الحارس أولاً.", "err"); }
         return;
       }
-      await currentUser.reload().catch(() => {});
-      syncGuardUI();
+      await refreshAuthSession(false);
       if (!currentUser.emailVerified) {
         if (!silentFail) { authModal.classList.add("open"); showFeedback("يرجى تفعيل حسابك عبر رابط Gmail أولاً.", "err"); }
         return;
       }
+      await currentUser.getIdToken(true).catch(() => {});
       if (!guard.active) {
         if (!silentFail) showFeedback("حساب الحارس بانتظار التفعيل من إدارة المدرسة.", "err");
         return;
@@ -1085,11 +1102,19 @@
     });
 
     document.getElementById("btn-open-auth").addEventListener("click", async () => {
-      if (currentUser) await currentUser.reload().catch(() => {});
-      syncGuardUI();
+      await refreshAuthSession(false);
       authModal.classList.add("open");
     });
     document.getElementById("btn-close-auth").addEventListener("click", () => authModal.classList.remove("open"));
+
+    document.getElementById("btn-refresh-session").addEventListener("click", async () => {
+      const ok = await refreshAuthSession(true);
+      if (ok) {
+        showAuthMsg(currentUser?.emailVerified
+          ? "تم تحديث الجلسة وتفريغ الكاش. أعد المسح الآن."
+          : "تم تحديث الجلسة؛ البريد ما زال غير مفعّل بعد.");
+      }
+    });
 
     document.getElementById("subtab-login").addEventListener("click", () => {
       document.getElementById("subtab-login").classList.add("active");
@@ -1107,11 +1132,14 @@
     document.getElementById("form-login").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await signInWithEmailAndPassword(
+        const cred = await signInWithEmailAndPassword(
           auth,
           document.getElementById("l-email").value.trim().toLowerCase(),
           document.getElementById("l-pass").value
         );
+        await cred.user.reload().catch(() => {});
+        await cred.user.getIdToken(true).catch(() => {});
+        clearMatchCaches();
         authModal.classList.remove("open");
       } catch (err) {
         showAuthMsg(`خطأ في الدخول (${err?.code || "auth"}): تحقق من البريد وكلمة المرور.`, true);
@@ -1214,8 +1242,7 @@
       if (unsubGuard) { unsubGuard(); unsubGuard = null; }
       currentUser = user || null;
       autoStartedOnce = false;
-      schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], lastErrorCode: "" };
-      schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
+      clearMatchCaches();
       document.getElementById("auth-session").classList.toggle("hidden", !user);
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
       document.getElementById("reauth-box").classList.add("hidden");
@@ -1236,8 +1263,7 @@
         const nextActive = isGuardRecordActive(d);
         const nextSchool = cleanDigits(d.schoolNum);
         if (nextSchool !== guard.schoolNum) {
-          schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], lastErrorCode: "" };
-          schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
+          clearMatchCaches();
         }
         guard = {
           email: user.email || d.email || "",
