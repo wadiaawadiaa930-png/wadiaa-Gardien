@@ -325,7 +325,7 @@
     let isStarting = false;
     let busy = false;
     const keyCache = new Map();
-    let schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [] };
+    let schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], permissionDenied: false };
     let schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
     const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
 
@@ -546,7 +546,7 @@
     async function getSchoolStudentsForMatch(guardSchool) {
       const now = Date.now();
       if (schoolStudentsCache.schoolNum === guardSchool && now - schoolStudentsCache.loadedAt < 30000) {
-        return schoolStudentsCache.items;
+        return schoolStudentsCache;
       }
       const items = [];
       const schoolNumInt = parseSchoolNum(guardSchool);
@@ -561,11 +561,13 @@
           if (err?.code === "permission-denied") hadPermissionError = true;
         }
       }
-      if (!items.length && hadPermissionError) {
-        throw new Error("FIRESTORE_STUDENTS_PERMISSION_DENIED");
-      }
-      schoolStudentsCache = { schoolNum: guardSchool, loadedAt: now, items };
-      return items;
+      schoolStudentsCache = {
+        schoolNum: guardSchool,
+        loadedAt: now,
+        items,
+        permissionDenied: !items.length && hadPermissionError
+      };
+      return schoolStudentsCache;
     }
 
     async function getSchoolPinsForMatch(guardSchool) {
@@ -635,12 +637,12 @@
 
     async function decodeForGuardSchool(raw) {
       const t = String(raw || "").trim();
-      if (!t) return null;
+      if (!t) return { payload: null, permissionDenied: false };
       const guardSchool = cleanDigits(guard.schoolNum);
-      if (!guardSchool) return null;
+      if (!guardSchool) return { payload: null, permissionDenied: false };
 
       if (t.startsWith("{")) {
-        try { return JSON.parse(t); } catch (_) { return null; }
+        try { return { payload: JSON.parse(t), permissionDenied: false }; } catch (_) { return { payload: null, permissionDenied: false }; }
       }
 
       if (/^https?:\/\//i.test(t)) {
@@ -651,25 +653,26 @@
             i: url.searchParams.get("i") || url.searchParams.get("docId") || url.searchParams.get("uid") || "",
             n: url.searchParams.get("n") || url.searchParams.get("studentNum") || ""
           };
-          if (qPayload.s || qPayload.i || qPayload.n) return qPayload;
+          if (qPayload.s || qPayload.i || qPayload.n) return { payload: qPayload, permissionDenied: false };
           const codeParam = url.searchParams.get("q") || url.searchParams.get("d") || "";
           if (codeParam) return decodeForGuardSchool(codeParam);
         } catch (_) {}
       }
 
-      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) return null;
+      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) return { payload: null, permissionDenied: false };
       const packed = digitsToPackedBytes(t);
-      if (!packed) return null;
+      if (!packed) return { payload: null, permissionDenied: false };
 
       const scopes = ["school", "guard", "admin", guardSchool, ""];
       const schoolMaterials = scopes.map((sc) => `${CRYPTO_CFG.passphrase}|${guardSchool}|${sc}`);
       const direct = await tryDecryptPacked(packed, schoolMaterials);
-      if (direct) return direct;
+      if (direct) return { payload: direct, permissionDenied: false };
 
-      const [students, schoolPins] = await Promise.all([
+      const [studentsCache, schoolPins] = await Promise.all([
         getSchoolStudentsForMatch(guardSchool),
         getSchoolPinsForMatch(guardSchool)
       ]);
+      const students = studentsCache.items || [];
 
       const guardEmail = normalizeEmail(guard.email || currentUser?.email || "");
       const compositeMaterials = [];
@@ -681,8 +684,10 @@
           guardEmail,
           ""
         ]));
+        const rawSt = String(d.studentNumberFormatted || d.studentNumber || d.studentNum || "").trim();
         const stNums = Array.from(new Set([
-          normalizeStudentNo(d.studentNumberFormatted || d.studentNumber || d.studentNum || ""),
+          normalizeStudentNo(rawSt),
+          cleanDigits(rawSt),
           ""
         ]));
         const pin1s = Array.from(new Set([
@@ -709,7 +714,8 @@
         }
       }
 
-      return tryDecryptPacked(packed, compositeMaterials);
+      const matched = await tryDecryptPacked(packed, compositeMaterials);
+      return { payload: matched, permissionDenied: Boolean(studentsCache.permissionDenied && !matched) };
     }
 
     async function lookupAuthorizedDoc(payload) {
@@ -895,20 +901,13 @@
     }
 
     async function processRawQR(raw) {
-      let payload = null;
-      try {
-        payload = await decodeForGuardSchool(raw);
-      } catch (err) {
-        if (String(err?.message || "").includes("FIRESTORE_STUDENTS_PERMISSION_DENIED")) {
-          showFeedback("تعذر قراءة ملفات التلاميذ من Firestore (راجع قواعد schoolNum والصلاحيات).", "err");
-          return false;
-        }
-        showFeedback("تعذر فك التشفير بسبب خطأ أثناء جلب البيانات.", "err");
-        return false;
-      }
-
+      const { payload, permissionDenied } = await decodeForGuardSchool(raw);
       if (!payload) {
-        showFeedback("تعذر فك التشفير: تأكد من تطابق رقم المدرسة وبيانات التلميذ في المولّد.", "err");
+        if (permissionDenied) {
+          showFeedback("تعذر قراءة ملفات التلاميذ من Firestore (راجع قواعد schoolNum والصلاحيات).", "err");
+        } else {
+          showFeedback("تعذر فك التشفير: تأكد من تطابق رقم المدرسة وبيانات التلميذ في المولّد.", "err");
+        }
         return false;
       }
       const cardSchool = cleanDigits(payload.s || payload.schoolNum || "");
@@ -1203,7 +1202,7 @@
       if (unsubGuard) { unsubGuard(); unsubGuard = null; }
       currentUser = user || null;
       autoStartedOnce = false;
-      schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [] };
+      schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], permissionDenied: false };
       schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
       document.getElementById("auth-session").classList.toggle("hidden", !user);
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
@@ -1225,7 +1224,7 @@
         const nextActive = isGuardRecordActive(d);
         const nextSchool = cleanDigits(d.schoolNum);
         if (nextSchool !== guard.schoolNum) {
-          schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [] };
+          schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], permissionDenied: false };
           schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
         }
         guard = {
