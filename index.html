@@ -131,17 +131,26 @@
     .auth-person-name { font-size: 14.5px; font-weight: 800; color: var(--navy); line-height: 1.3; word-break: break-word; }
     .auth-person-id { font-size: 12px; font-weight: 800; color: #475569; direction: ltr; letter-spacing: 1px; font-family: 'Inter', monospace; }
     .auth-person-phone { font-size: 12px; font-weight: 800; color: var(--navy-2); direction: ltr; font-family: 'Inter', monospace; }
-    .auth-mail-icon {
+
+    .auth-shortcut-icon {
       display: flex; align-items: center; justify-content: center; gap: 7px;
       padding: 10px 12px; border-radius: 12px;
       background: #ffffff; border: 1.5px solid var(--navy-2); color: var(--navy);
       text-decoration: none; font-size: 12px; font-weight: 800;
       transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+      word-break: break-word;
     }
-    .auth-mail-icon:active { transform: scale(0.98); }
-    .auth-mail-icon svg { width: 17px; height: 17px; flex-shrink: 0; fill: currentColor; }
-    .auth-person-col.sent .auth-mail-icon {
+    .auth-shortcut-icon:active { transform: scale(0.98); }
+    .auth-shortcut-icon svg { width: 17px; height: 17px; flex-shrink: 0; fill: currentColor; }
+    .auth-shortcut-icon.mail.sent,
+    .auth-person-col.sent .auth-shortcut-icon.mail {
       background: var(--green); border-color: var(--green); color: #ffffff;
+    }
+    .auth-shortcut-icon.call {
+      border-color: var(--teal); color: #0f766e; background: #f0fdfa;
+    }
+    .auth-shortcut-icon.disabled {
+      opacity: 0.5; pointer-events: none;
     }
 
     .modal { display: none; position: fixed; inset: 0; z-index: 20000; background: rgba(7, 31, 54, 0.58); align-items: center; justify-content: center; padding: 16px; }
@@ -322,6 +331,7 @@
     const greenFlash = document.getElementById("green-flash");
 
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
+    const cleanPhone = (v) => String(v || "").replace(/[^0-9+]/g, "");
     const normalizeEmail = (v) => String(v || "").trim().toLowerCase();
     function parseSchoolNum(val) {
       if (typeof val === "number" && Number.isInteger(val) && val > 0) return val;
@@ -639,27 +649,27 @@
 
     function buildDepartureEmailContent(person, relation, nid, phone) {
       const fullName = person.fullName || person.name || "—";
-      const personUuid = String(person.uuid || person.uid || person.id || nid || "—").trim();
+      const personUid = String(person.uuid || person.uid || person.id || nid || "—").trim();
       const studentName = activeStudentMeta.fullName || "التلميذ";
       const schoolNum = cleanDigits(activeStudentMeta.schoolNum || guard.schoolNum);
       const schoolName = activeStudentMeta.schoolName || schoolNum;
       const guardFullName = [guard.firstName, guard.lastName].filter(Boolean).join(" ").trim() || "الحارس";
 
-      const subject = `إشعار انصراف التلميذ (${studentName}) — ${schoolName}`;
+      const subject = `المدرسة: ${schoolName}`;
       const body = [
         `أنا المدعو حارس المدرسة ${guardFullName}  `,
         "",
         "السلام عليكم ورحمة الله وبركاته،",
-        `نُحيطكم علماً بأن ابنكم التلميذ (${studentName}) قد غادر المدرسة بسلام برفقة الشخص المخول المعتمد من طرفكم وفق البيانات التالية:`,
+        `نُعلمكم بأن ابنكم التلميذ (${studentName}) قد غادر المدرسة برفقة الشخص المخول المعتمد من طرفكم وفق البيانات التالية:`,
         `• الاسم واللقب: ${fullName}`,
         `• الصفة: ${relation}`,
-        `• رقم الهوية / UUID: ${personUuid}`,
+        `• UID: ${personUid}`,
         phone ? `• رقم الهاتف: ${phone}` : null,
         "",
-        "مع فائق الاحترام والتقدير."
+        "مع فائق الاحترام."
       ].filter((line) => line !== null).join("\n");
 
-      return { subject, body, fullName, personUuid, schoolName };
+      return { subject, body, fullName, personUid, schoolName };
     }
 
     function buildMailtoUrl(parentEmail, subject, body) {
@@ -670,18 +680,19 @@
       if (!currentUser) return;
       const parentEmail = String(activeStudentMeta.parentEmail || "").trim();
       const schoolNum = cleanDigits(activeStudentMeta.schoolNum || guard.schoolNum);
-      const { subject, body, fullName, personUuid, schoolName } = buildDepartureEmailContent(person, relation, nid, phone);
+      const { fullName, personUid, schoolName } = buildDepartureEmailContent(person, relation, nid, phone);
 
       try {
         await addDoc(collection(db, "notification_requests"), {
           schoolNum,
           schoolName,
+          school: { num: schoolNum, name: schoolName },
           studentUid: activeStudentMeta.uid || "",
           studentName: activeStudentMeta.fullName || "التلميذ",
           parentEmail,
           guardUid: currentUser.uid,
           guardEmail: currentUser.email || "",
-          authorizedPerson: { fullName, relation, nationalIdLast4: nid, uuid: personUuid, phone: phone || "" },
+          authorizedPerson: { fullName, relation, nationalIdLast4: nid, uid: personUid, phone: phone || "" },
           channel: "mailto",
           status: "pending",
           createdAt: serverTimestamp()
@@ -733,6 +744,7 @@
         const fullName = person.fullName || person.name || "—";
         const nid = String(person.nationalIdLast4 || person.id || "").replace(/\D/g, "").slice(-4) || "----";
         const phone = String(person.phone || person.phoneNumber || person.mobile || person.tel || "").trim();
+        const dialPhone = cleanPhone(phone);
         const { subject, body } = buildDepartureEmailContent(person, relation, nid, phone);
 
         const col = document.createElement("div");
@@ -748,7 +760,7 @@
         `;
 
         const mailIcon = document.createElement("a");
-        mailIcon.className = "auth-mail-icon";
+        mailIcon.className = "auth-shortcut-icon mail";
         mailIcon.href = parentEmail ? buildMailtoUrl(parentEmail, subject, body) : "#";
         mailIcon.setAttribute("aria-label", `إرسال بريد لولي الأمر بخصوص ${fullName}`);
         mailIcon.innerHTML = `
@@ -766,8 +778,20 @@
           await triggerParentDepartureNotification(person, relation, nid, phone, col);
         });
 
+        const callIcon = document.createElement("a");
+        callIcon.className = `auth-shortcut-icon call${dialPhone ? "" : " disabled"}`;
+        callIcon.href = dialPhone ? `tel:${dialPhone}` : "#";
+        callIcon.setAttribute("aria-label", `الاتصال بالشخص المخول ${fullName}`);
+        callIcon.innerHTML = `
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.85 21 3 13.15 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/>
+          </svg>
+          <span dir="ltr">${phone || "لا يوجد هاتف"}</span>
+        `;
+
         col.appendChild(tile);
         col.appendChild(mailIcon);
+        col.appendChild(callIcon);
         grid.appendChild(col);
       });
 
