@@ -93,7 +93,7 @@
     .btn.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
     .btn-full { width: 100%; margin-bottom: 10px; }
 
-    .feedback { padding: 10px 12px; border-radius: 11px; font-size: 12.5px; font-weight: 800; text-align: center; display: none; margin-bottom: 10px; }
+    .feedback { padding: 10px 12px; border-radius: 11px; font-size: 12.5px; font-weight: 800; text-align: center; display: none; margin-bottom: 10px; word-break: break-word; }
     .feedback.ok { display: block; background: #dcfce7; color: #166534; border: 1px solid #86efac; }
     .feedback.err { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
     .feedback.info { display: block; background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
@@ -325,7 +325,7 @@
     let isStarting = false;
     let busy = false;
     const keyCache = new Map();
-    let schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], permissionDenied: false };
+    let schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], lastErrorCode: "" };
     let schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
     const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
 
@@ -548,24 +548,34 @@
       if (schoolStudentsCache.schoolNum === guardSchool && now - schoolStudentsCache.loadedAt < 30000) {
         return schoolStudentsCache;
       }
+      const seenIds = new Set();
       const items = [];
       const schoolNumInt = parseSchoolNum(guardSchool);
       const schoolVals = Array.from(new Set([guardSchool, schoolNumInt].filter((v) => v !== null && v !== "")));
-      let hadPermissionError = false;
+      const fields = ["schoolNum", "schoolNumber"];
+      let lastErrorCode = "";
 
-      for (const sVal of schoolVals) {
-        try {
-          const snap = await getDocs(query(collection(db, "students"), where("schoolNum", "==", sVal)));
-          snap.forEach((d) => items.push({ id: d.id, data: d.data() || {} }));
-        } catch (err) {
-          if (err?.code === "permission-denied") hadPermissionError = true;
+      for (const field of fields) {
+        for (const sVal of schoolVals) {
+          try {
+            const snap = await getDocs(query(collection(db, "students"), where(field, "==", sVal)));
+            snap.forEach((d) => {
+              if (!seenIds.has(d.id)) {
+                seenIds.add(d.id);
+                items.push({ id: d.id, data: d.data() || {} });
+              }
+            });
+          } catch (err) {
+            lastErrorCode = err?.code || lastErrorCode || "query-failed";
+          }
         }
       }
+
       schoolStudentsCache = {
         schoolNum: guardSchool,
         loadedAt: now,
         items,
-        permissionDenied: !items.length && hadPermissionError
+        lastErrorCode: items.length ? "" : lastErrorCode
       };
       return schoolStudentsCache;
     }
@@ -637,12 +647,12 @@
 
     async function decodeForGuardSchool(raw) {
       const t = String(raw || "").trim();
-      if (!t) return { payload: null, permissionDenied: false };
+      if (!t) return { payload: null, errorCode: "" };
       const guardSchool = cleanDigits(guard.schoolNum);
-      if (!guardSchool) return { payload: null, permissionDenied: false };
+      if (!guardSchool) return { payload: null, errorCode: "missing-school" };
 
       if (t.startsWith("{")) {
-        try { return { payload: JSON.parse(t), permissionDenied: false }; } catch (_) { return { payload: null, permissionDenied: false }; }
+        try { return { payload: JSON.parse(t), errorCode: "" }; } catch (_) { return { payload: null, errorCode: "" }; }
       }
 
       if (/^https?:\/\//i.test(t)) {
@@ -653,20 +663,20 @@
             i: url.searchParams.get("i") || url.searchParams.get("docId") || url.searchParams.get("uid") || "",
             n: url.searchParams.get("n") || url.searchParams.get("studentNum") || ""
           };
-          if (qPayload.s || qPayload.i || qPayload.n) return { payload: qPayload, permissionDenied: false };
+          if (qPayload.s || qPayload.i || qPayload.n) return { payload: qPayload, errorCode: "" };
           const codeParam = url.searchParams.get("q") || url.searchParams.get("d") || "";
           if (codeParam) return decodeForGuardSchool(codeParam);
         } catch (_) {}
       }
 
-      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) return { payload: null, permissionDenied: false };
+      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) return { payload: null, errorCode: "" };
       const packed = digitsToPackedBytes(t);
-      if (!packed) return { payload: null, permissionDenied: false };
+      if (!packed) return { payload: null, errorCode: "" };
 
       const scopes = ["school", "guard", "admin", guardSchool, ""];
       const schoolMaterials = scopes.map((sc) => `${CRYPTO_CFG.passphrase}|${guardSchool}|${sc}`);
       const direct = await tryDecryptPacked(packed, schoolMaterials);
-      if (direct) return { payload: direct, permissionDenied: false };
+      if (direct) return { payload: direct, errorCode: "" };
 
       const [studentsCache, schoolPins] = await Promise.all([
         getSchoolStudentsForMatch(guardSchool),
@@ -715,7 +725,7 @@
       }
 
       const matched = await tryDecryptPacked(packed, compositeMaterials);
-      return { payload: matched, permissionDenied: Boolean(studentsCache.permissionDenied && !matched) };
+      return { payload: matched, errorCode: matched ? "" : studentsCache.lastErrorCode };
     }
 
     async function lookupAuthorizedDoc(payload) {
@@ -901,10 +911,12 @@
     }
 
     async function processRawQR(raw) {
-      const { payload, permissionDenied } = await decodeForGuardSchool(raw);
+      const { payload, errorCode } = await decodeForGuardSchool(raw);
       if (!payload) {
-        if (permissionDenied) {
-          showFeedback("تعذر قراءة ملفات التلاميذ من Firestore (راجع قواعد schoolNum والصلاحيات).", "err");
+        if (errorCode === "permission-denied") {
+          showFeedback("تعذر قراءة ملفات التلاميذ من Firestore (permission-denied — راجع قواعد schoolNum وتفعيل البريد).", "err");
+        } else if (errorCode) {
+          showFeedback(`تعذر قراءة ملفات التلاميذ من Firestore (${errorCode}).`, "err");
         } else {
           showFeedback("تعذر فك التشفير: تأكد من تطابق رقم المدرسة وبيانات التلميذ في المولّد.", "err");
         }
@@ -1202,7 +1214,7 @@
       if (unsubGuard) { unsubGuard(); unsubGuard = null; }
       currentUser = user || null;
       autoStartedOnce = false;
-      schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], permissionDenied: false };
+      schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], lastErrorCode: "" };
       schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
       document.getElementById("auth-session").classList.toggle("hidden", !user);
       document.getElementById("auth-forms").classList.toggle("hidden", Boolean(user));
@@ -1224,7 +1236,7 @@
         const nextActive = isGuardRecordActive(d);
         const nextSchool = cleanDigits(d.schoolNum);
         if (nextSchool !== guard.schoolNum) {
-          schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], permissionDenied: false };
+          schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [], lastErrorCode: "" };
           schoolPinsCache = { schoolNum: "", loadedAt: 0, pins: [] };
         }
         guard = {
