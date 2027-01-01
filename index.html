@@ -282,7 +282,6 @@
     setPersistence(auth, browserLocalPersistence).catch(() => {});
 
     const MAX_GUARDS_PER_SCHOOL = 4;
-
     const CRYPTO_CFG = {
       header: "9",
       passphrase: "WADIAA_ULTRA_SECURE_2026_KEY",
@@ -302,6 +301,7 @@
     let isStarting = false;
     let busy = false;
     const keyCache = new Map();
+    let schoolStudentsCache = { schoolNum: "", loadedAt: 0, items: [] };
     const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
 
     const feedbackEl = document.getElementById("feedback");
@@ -310,6 +310,7 @@
     const greenFlash = document.getElementById("green-flash");
 
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
+    const normalizeEmail = (v) => String(v || "").trim().toLowerCase();
     function parseSchoolNum(val) {
       if (typeof val === "number" && Number.isInteger(val) && val > 0) return val;
       const n = parseInt(cleanDigits(val), 10);
@@ -458,14 +459,12 @@
       } catch (_) {}
     }
 
-    async function deriveSchoolOnlyKey(schoolNum, scope = "school", iterations = CRYPTO_CFG.iterations) {
-      const s = cleanDigits(schoolNum);
-      const cacheKey = `${s}|${scope}|${iterations}`;
-      if (keyCache.has(cacheKey)) return keyCache.get(cacheKey);
+    async function deriveKeyFromMaterial(material, iterations = CRYPTO_CFG.iterations) {
+      if (keyCache.has(material)) return keyCache.get(material);
       const enc = new TextEncoder();
       const baseKey = await crypto.subtle.importKey(
         "raw",
-        enc.encode(`${CRYPTO_CFG.passphrase}|${s}|${scope}`),
+        enc.encode(material),
         "PBKDF2",
         false,
         ["deriveKey"]
@@ -477,7 +476,7 @@
         false,
         ["decrypt"]
       );
-      keyCache.set(cacheKey, key);
+      keyCache.set(material, key);
       return key;
     }
 
@@ -495,14 +494,48 @@
       return { iv: bytes.slice(1, 1 + ivLen), cipher: bytes.slice(1 + ivLen) };
     }
 
+    async function tryDecryptPacked(packed, materials) {
+      for (const material of materials) {
+        try {
+          const key = await deriveKeyFromMaterial(material, CRYPTO_CFG.iterations);
+          const plainBuf = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: packed.iv, additionalData: packed.iv },
+            key,
+            packed.cipher
+          );
+          const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+          if (parsed && typeof parsed === "object") return parsed;
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    async function getSchoolStudentsForMatch(guardSchool) {
+      const now = Date.now();
+      if (schoolStudentsCache.schoolNum === guardSchool && now - schoolStudentsCache.loadedAt < 30000) {
+        return schoolStudentsCache.items;
+      }
+      const items = [];
+      const schoolNumInt = parseSchoolNum(guardSchool);
+      const schoolVals = Array.from(new Set([guardSchool, schoolNumInt].filter((v) => v !== null && v !== "")));
+      for (const sVal of schoolVals) {
+        try {
+          const snap = await getDocs(query(collection(db, "students"), where("schoolNum", "==", sVal)));
+          snap.forEach((d) => items.push({ id: d.id, data: d.data() || {} }));
+        } catch (_) {}
+      }
+      schoolStudentsCache = { schoolNum: guardSchool, loadedAt: now, items };
+      return items;
+    }
+
     async function decodeForGuardSchool(raw) {
       const t = String(raw || "").trim();
-      if (!t) return { ok: false, reason: "empty" };
+      if (!t) return null;
       const guardSchool = cleanDigits(guard.schoolNum);
-      if (!guardSchool) return { ok: false, reason: "no_school" };
+      if (!guardSchool) return null;
 
       if (t.startsWith("{")) {
-        try { return { ok: true, payload: JSON.parse(t) }; } catch (_) { return { ok: false, reason: "bad_json" }; }
+        try { return JSON.parse(t); } catch (_) { return null; }
       }
 
       if (/^https?:\/\//i.test(t)) {
@@ -513,40 +546,39 @@
             i: url.searchParams.get("i") || url.searchParams.get("docId") || url.searchParams.get("uid") || "",
             n: url.searchParams.get("n") || url.searchParams.get("studentNum") || ""
           };
-          if (qPayload.s || qPayload.i || qPayload.n) return { ok: true, payload: qPayload };
+          if (qPayload.s || qPayload.i || qPayload.n) return qPayload;
           const codeParam = url.searchParams.get("q") || url.searchParams.get("d") || "";
           if (codeParam) return decodeForGuardSchool(codeParam);
         } catch (_) {}
       }
 
-      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) {
-        return { ok: false, reason: "unsupported_format" };
-      }
+      if (!t.startsWith(CRYPTO_CFG.header) || !crypto?.subtle) return null;
       const packed = digitsToPackedBytes(t);
-      if (!packed) return { ok: false, reason: "bad_cipher" };
+      if (!packed) return null;
 
       const scopes = ["school", "guard", "admin", guardSchool, ""];
-      const iterationsList = [CRYPTO_CFG.iterations, 60000];
+      const schoolMaterials = scopes.map((sc) => `${CRYPTO_CFG.passphrase}|${guardSchool}|${sc}`);
+      const direct = await tryDecryptPacked(packed, schoolMaterials);
+      if (direct) return direct;
 
-      for (const iters of iterationsList) {
-        for (const sc of scopes) {
-          try {
-            const key = await deriveSchoolOnlyKey(guardSchool, sc, iters);
-            const plainBuf = await crypto.subtle.decrypt(
-              { name: "AES-GCM", iv: packed.iv, additionalData: packed.iv },
-              key,
-              packed.cipher
-            );
-            const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
-            if (parsed && typeof parsed === "object") return { ok: true, payload: parsed };
-          } catch (_) {}
-        }
+      const students = await getSchoolStudentsForMatch(guardSchool);
+      const compositeMaterials = [];
+      for (const entry of students) {
+        const d = entry.data || {};
+        const email = normalizeEmail(d.guardianEmail || d.parentEmail || d.email || "");
+        const pin1 = normalizeStudentNo(d.teacherPin || d.pin || d.teacher_pin || "");
+        const stNum = normalizeStudentNo(d.studentNumberFormatted || d.studentNumber || d.studentNum || "");
+        const pin2 = normalizeStudentNo(d.teacherPin2 || d.pin2 || d.secondPin || "");
+        compositeMaterials.push(
+          [CRYPTO_CFG.passphrase, email, guardSchool, pin1, stNum, pin2].join("|")
+        );
       }
-      return { ok: false, reason: "decrypt_failed" };
+      return tryDecryptPacked(packed, compositeMaterials);
     }
 
     async function lookupAuthorizedDoc(payload) {
-      const schoolNum = parseSchoolNum(payload.s || payload.schoolNum || guard.schoolNum);
+      const guardSchool = cleanDigits(guard.schoolNum);
+      const schoolNum = parseSchoolNum(payload.s || payload.schoolNum || guardSchool);
       const studentNum = normalizeStudentNo(payload.n || payload.studentNumber || payload.studentNum || "");
       const docId = String(payload.i || payload.docId || payload.uid || "").trim();
 
@@ -573,7 +605,7 @@
           }
         }
       }
-      return null;
+      return { id: docId, data: payload };
     }
 
     async function triggerParentDepartureNotification(person, relation, nid, tileEl) {
@@ -676,40 +708,23 @@
     }
 
     async function processRawQR(raw) {
-      const decoded = await decodeForGuardSchool(raw);
-      if (!decoded.ok) {
-        const msg = decoded.reason === "decrypt_failed"
-          ? "تعذر فك تشفير البطاقة برقم مدرستك (تحقق من تطابق مفتاح التشفير في المولّد)."
-          : "صيغة البطاقة غير مدعومة أو لا تطابق رقم مدرستك.";
-        showFeedback(msg, "err");
+      const payload = await decodeForGuardSchool(raw);
+      if (!payload) {
+        showFeedback("البطاقة لا تطابق رقم مدرستك أو تعذر فك التشفير.", "err");
         return false;
       }
-
-      const payload = decoded.payload || {};
       const cardSchool = cleanDigits(payload.s || payload.schoolNum || "");
       const guardSchool = cleanDigits(guard.schoolNum);
-      if (cardSchool && guardSchool && cardSchool !== guardSchool) {
+      if (cardSchool && cardSchool !== guardSchool) {
         showFeedback("هذه البطاقة لا تطابق رقم مدرستك.", "err");
         return false;
       }
 
-      let found = null;
-      try {
-        found = await lookupAuthorizedDoc(payload);
-      } catch (err) {
-        showFeedback(`تعذر جلب بيانات التلميذ (${err?.code || "permission-denied"}).`, "err");
-        return false;
-      }
-
-      if (!found) {
-        showFeedback("لم يتم العثور على ملف التلميذ في قاعدة البيانات.", "err");
-        return false;
-      }
-
+      const found = await lookupAuthorizedDoc(payload);
       const docData = found.data || {};
       const docSchool = cleanDigits(docData.schoolNum || cardSchool);
-      if (docSchool && guardSchool && docSchool !== guardSchool) {
-        showFeedback("ملف التلميذ تابع لمدرسة أخرى.", "err");
+      if (!docSchool || docSchool !== guardSchool) {
+        showFeedback("هذه البطاقة تابعة لمدرسة أخرى.", "err");
         return false;
       }
 
